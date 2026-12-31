@@ -57,7 +57,19 @@ describe("commands.context", function()
 		assert.equal("dockerfile", context.detect().type)
 
 		local compose = open("compose.yaml", COMPOSE)
-		open("main.lua", {})
+		vim.fn.mkdir(dir .. "/src")
+		open("src/main.lua", {})
 		assert.same({ type = "project", file = compose, dir = dir }, context.detect())
+	end)
+
+	it("does not search the home folder", function()
+		open("compose.yaml", COMPOSE)
+		vim.fn.mkdir(dir .. "/src")
+		open("src/main.lua", {})
+		stub(vim.uv, "os_homedir", function()
+			return dir
+		end)
+
+		assert.is_nil(context.detect().type)
 	end)
 end)
