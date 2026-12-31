@@ -9,10 +9,6 @@ local M = {}
 ---@field hidden? boolean Maps the key without listing it
 ---@field index? number
 
----@class DockyardHelpCommandItem
----@field name string
----@field desc string
-
 ---@class DockyardHelpGroupOpts
 ---@field buffer integer
 ---@field index? number
@@ -30,7 +26,7 @@ local ui = { win_id = nil, autocmd = nil }
 ---@param bufnr integer
 local function buffer_state(bufnr)
 	if not buffers[bufnr] then
-		buffers[bufnr] = { keys = {}, commands = {}, group_index = {} }
+		buffers[bufnr] = { keys = {}, group_index = {} }
 		vim.api.nvim_create_autocmd("BufWipeout", {
 			buffer = bufnr,
 			callback = function()
@@ -64,14 +60,13 @@ end
 
 ---Returns the entry list of a group, creating it when needed.
 ---@param bstate table
----@param field "keys"|"commands"
 ---@param group string
 ---@param index number|nil
 ---@return table[]
-local function group_entries(bstate, field, group, index)
-	bstate[field][group] = bstate[field][group] or {}
+local function group_entries(bstate, group, index)
+	bstate.keys[group] = bstate.keys[group] or {}
 	bstate.group_index[group] = index or bstate.group_index[group]
-	return bstate[field][group]
+	return bstate.keys[group]
 end
 
 ---Adds an entry, replacing one with the same left label.
@@ -91,17 +86,15 @@ end
 ---@return table[] groups Non-empty groups and their items, both in display order
 local function sorted_groups(bstate)
 	local groups = {}
-	for _, field in ipairs({ "keys", "commands" }) do
-		for name, items in pairs(bstate[field]) do
-			if #items > 0 then
-				table.sort(items, function(a, b)
-					if a.index == b.index then
-						return a.left < b.left
-					end
-					return a.index < b.index
-				end)
-				table.insert(groups, { name = name, items = items, index = bstate.group_index[name] or DEFAULT_INDEX })
-			end
+	for name, items in pairs(bstate.keys) do
+		if #items > 0 then
+			table.sort(items, function(a, b)
+				if a.index == b.index then
+					return a.left < b.left
+				end
+				return a.index < b.index
+			end)
+			table.insert(groups, { name = name, items = items, index = bstate.group_index[name] or DEFAULT_INDEX })
 		end
 	end
 
@@ -245,7 +238,7 @@ end
 ---@param opts DockyardHelpGroupOpts
 function M.register(group, items, opts)
 	local bufnr = require_buffer(opts, "help.register")
-	local entries = group_entries(buffer_state(bufnr), "keys", group, opts.index)
+	local entries = group_entries(buffer_state(bufnr), group, opts.index)
 
 	for _, item in ipairs(items) do
 		local keys = normalize_keys(item.key)
@@ -260,19 +253,6 @@ function M.register(group, items, opts)
 				index = item.index or DEFAULT_INDEX,
 			})
 		end
-	end
-end
-
----Lists commands in the help popup. It does not create them.
----@param group string
----@param items DockyardHelpCommandItem[]
----@param opts DockyardHelpGroupOpts
-function M.register_command(group, items, opts)
-	local bufnr = require_buffer(opts, "help.register_command")
-	local entries = group_entries(buffer_state(bufnr), "commands", group, opts.index)
-
-	for _, item in ipairs(items) do
-		put_entry(entries, { left = item.name, desc = item.desc, index = DEFAULT_INDEX })
 	end
 end
 
@@ -304,9 +284,7 @@ function M.remove(group, items, opts)
 
 	if #entries == 0 then
 		bstate.keys[group] = nil
-		if not bstate.commands[group] then
-			bstate.group_index[group] = nil
-		end
+		bstate.group_index[group] = nil
 	end
 end
 

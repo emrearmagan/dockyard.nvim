@@ -86,9 +86,15 @@ function M.run_all()
 end
 
 function M.setup()
-	vim.api.nvim_create_user_command("Dockyard", function()
-		require("dockyard.ui").open()
-	end, { desc = "Open Dockyard UI" })
+	vim.api.nvim_create_user_command("Dockyard", function(opts)
+		require("dockyard.ui").open(opts.fargs[1])
+	end, {
+		desc = "Open Dockyard UI",
+		nargs = "?",
+		complete = function()
+			return require("dockyard.config").LAYOUTS
+		end,
+	})
 
 	vim.api.nvim_create_user_command("DockyardBuild", M.build, { desc = "Build Docker image from current Dockerfile" })
 

@@ -61,15 +61,19 @@ function M.create_buf()
 end
 
 function M.apply_win_config(win)
-	vim.api.nvim_set_option_value("number", false, { win = win })
-	vim.api.nvim_set_option_value("relativenumber", false, { win = win })
-	vim.api.nvim_set_option_value("signcolumn", "no", { win = win })
-	vim.api.nvim_set_option_value("statuscolumn", "", { win = win })
-	vim.api.nvim_set_option_value("foldcolumn", "0", { win = win })
-	vim.api.nvim_set_option_value("list", false, { win = win })
-	vim.api.nvim_set_option_value("spell", false, { win = win })
-	vim.api.nvim_set_option_value("wrap", false, { win = win })
-	vim.api.nvim_set_option_value("cursorline", true, { win = win })
+	for name, value in pairs({
+		number = false,
+		relativenumber = false,
+		signcolumn = "no",
+		statuscolumn = "",
+		foldcolumn = "0",
+		list = false,
+		spell = false,
+		wrap = false,
+		cursorline = true,
+	}) do
+		vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
+	end
 end
 
 return M

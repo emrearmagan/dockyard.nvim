@@ -81,6 +81,10 @@ require("dockyard").setup({
     -- Available views: "containers", "compose", "images", "networks", "volumes"
     -- "compose" shows containers grouped by Docker Compose project
     views = { "containers", "images", "networks", "volumes" },
+    -- "tab", "left" or "right"
+    layout = "tab",
+    -- Sidebar width, in columns or as a share of the screen below 1
+    width = 0.4,
   },
 })
 ```
@@ -126,7 +130,7 @@ require("dockyard").setup({
 
 ## Commands
 
-- `:Dockyard` - open fullscreen UI
+- `:Dockyard [tab|left|right]` - open the UI. Without an argument it uses `display.layout`.
 - `:DockyardBuild` - build a Docker image from the nearest `Dockerfile`. Tags the image after the parent directory name.
 - `:DockyardRun` - runs Docker Compose services (`docker compose up -d --force-recreate`). SUpports visual selection.
 - `:DockyardFiles <container> [path]` - browse a container's filesystem at `path` (defaults to `/`).

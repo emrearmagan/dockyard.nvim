@@ -2,6 +2,8 @@
 --   require("dockyard").setup({
 --     display = {
 --       views = { "containers", "compose", "images", "networks", "volumes" },
+--       layout = "right", -- "tab", "left" or "right"
+--       width = 0.4, -- sidebar width, in columns or as a share of the screen below 1
 --     },
 --     logs = {
 --       -- Every container shows its docker logs. Give it sources for more, a tab each.
@@ -37,8 +39,12 @@
 
 --- @alias DockyardView "containers"|"compose"|"images"|"networks"|"volumes"
 
+--- @alias DockyardLayout "tab"|"left"|"right"
+
 --- @class DisplayConfig
 --- @field views? DockyardView[] Ordered list of views shown in the navbar
+--- @field layout? DockyardLayout "tab", "left" or "right"
+--- @field width? number Sidebar width, in columns or as a share of the screen below 1
 
 --- @class DockyardLogsConfig
 --- @field containers? table<string, LensSource[]> Sources by container name, a tab for each. `type` defaults to "docker" and `container` to the container
@@ -51,10 +57,15 @@
 
 local M = {}
 
----@type DockyardConfig
+---@type DockyardLayout[]
+M.LAYOUTS = { "tab", "left", "right" }
+
 M.options = {
 	display = {
 		views = { "containers", "images", "networks", "volumes" },
+		---@type DockyardLayout
+		layout = "tab",
+		width = 0.4,
 	},
 	logs = {
 		containers = {},
