@@ -35,6 +35,10 @@ local loading_spinner
 ---@type string|nil
 local cached_version
 
+---@type table<integer, true>
+local windows = {}
+local lualine_paused = false
+
 local function redraw()
 	vim.cmd("redrawstatus")
 end
@@ -222,12 +226,6 @@ local function notice_style(level)
 	return icons.icon(level), highlights[level] or "DockyardFooterText"
 end
 
----@param win integer|nil
----@return boolean
-local function valid_window(win)
-	return type(win) == "number" and vim.api.nvim_win_is_valid(win)
-end
-
 local function clear_notice()
 	notice.token = notice.token + 1
 	stop_loading()
@@ -236,23 +234,50 @@ local function clear_notice()
 	redraw()
 end
 
+---@return boolean
+local function current_tab_attached()
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if windows[win] then
+			return true
+		end
+	end
+	return false
+end
+
+-- lualine overwrites window statuslines, so it sleeps while a Dockyard window is in the current tab.
+local function sync_lualine()
+	local lualine = package.loaded["lualine"]
+	local pause = current_tab_attached()
+	if not lualine or pause == lualine_paused then
+		return
+	end
+
+	lualine_paused = pause
+	-- hide resets laststatus, keep the user's.
+	local laststatus = vim.o.laststatus
+	lualine.hide({ place = { "statusline" }, unhide = not pause })
+	if pause then
+		vim.o.laststatus = laststatus
+		for win in pairs(windows) do
+			vim.api.nvim_set_option_value("statusline", EXPRESSION, { win = win, scope = "local" })
+		end
+	end
+end
+
 ---Gives target_win the Dockyard statusline when source_win has it.
 ---@param target_win integer|nil
 ---@param source_win integer|nil
 function M.inherit(target_win, source_win)
-	if
-		vim.o.laststatus == 3
-		and valid_window(target_win)
-		and valid_window(source_win)
-		and vim.api.nvim_get_option_value("statusline", { win = source_win, scope = "local" }) == EXPRESSION
-	then
-		vim.api.nvim_set_option_value("statusline", EXPRESSION, { win = target_win, scope = "local" })
+	if vim.o.laststatus == 3 and windows[source_win] and target_win and vim.api.nvim_win_is_valid(target_win) then
+		M.attach(target_win)
 	end
 end
 
 ---@param win integer
 function M.attach(win)
+	windows[win] = true
 	vim.api.nvim_set_option_value("statusline", EXPRESSION, { win = win, scope = "local" })
+	sync_lualine()
 end
 
 ---@param new_items DockyardStatuslineSegment[]|nil
@@ -300,5 +325,20 @@ function M.reset()
 	items = {}
 	clear_notice()
 end
+
+local group = vim.api.nvim_create_augroup("DockyardStatusline", { clear = true })
+
+vim.api.nvim_create_autocmd("TabEnter", {
+	group = group,
+	callback = sync_lualine,
+})
+
+vim.api.nvim_create_autocmd("WinClosed", {
+	group = group,
+	callback = function(event)
+		windows[tonumber(event.match)] = nil
+		vim.schedule(sync_lualine)
+	end,
+})
 
 return M
