@@ -161,7 +161,7 @@ return view.new({
 			id = "containers.open_logs",
 			desc = "Open logs",
 			run = function(node)
-				require("dockyard.ui.loglens").open(node.item)
+				require("dockyard.ui.logs").open(node.item)
 			end,
 			kind = "container",
 		},

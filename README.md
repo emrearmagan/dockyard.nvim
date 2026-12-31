@@ -19,15 +19,15 @@ Interactive Docker dashboard directly in your editor. It lets you view and manag
   </thead>
   <tbody>
     <tr>
-      <td width="50%"><img alt="LogLens" src="https://github.com/user-attachments/assets/06291218-02b6-4733-96a6-27d8ac7dd7b7"></td>
-      <td width="50%"><img alt="LogLens" src="https://github.com/user-attachments/assets/1ed7f58d-b407-4b0b-ba8e-ad719e226702"></td>
+      <td width="50%"><img alt="Dockyard" src="https://github.com/user-attachments/assets/06291218-02b6-4733-96a6-27d8ac7dd7b7"></td>
+      <td width="50%"><img alt="Detail panel" src="https://github.com/user-attachments/assets/1ed7f58d-b407-4b0b-ba8e-ad719e226702"></td>
     </tr>
   </tbody>
 </table>
 
 ## Introduction
 
-Dockyard provides a single Docker workspace inside Neovim. You can inspect containers, images, and networks, run common container actions, open shell sessions, and stream logs through LogLens without leaving the editor.
+Dockyard provides a single Docker workspace inside Neovim. You can inspect containers, images, and networks, run common container actions, open shell sessions, and read container logs with [lens.nvim](https://github.com/emrearmagan/lens.nvim) without leaving the editor.
 
 ## Features
 
@@ -45,6 +45,7 @@ Dockyard provides a single Docker workspace inside Neovim. You can inspect conta
 
 - Neovim `>= 0.10`
 - Docker CLI available in `$PATH`
+- [`emrearmagan/lens.nvim`](https://github.com/emrearmagan/lens.nvim) for container logs
 - [`akinsho/toggleterm.nvim`](https://github.com/akinsho/toggleterm.nvim) (optional, for `T` shell keymap)
 
 ## Installation
@@ -55,6 +56,7 @@ Dockyard provides a single Docker workspace inside Neovim. You can inspect conta
 {
   "emrearmagan/dockyard.nvim",
   dependencies = {
+    "emrearmagan/lens.nvim", -- container logs
     "akinsho/toggleterm.nvim", -- optional
   },
   cmd = { "Dockyard", "DockyardFloat" },
@@ -82,128 +84,47 @@ require("dockyard").setup({
     -- "compose" shows containers grouped by Docker Compose project
     views = { "containers", "images", "networks", "volumes" },
   },
-  loglens = {
+})
+```
+
+## Logs
+
+Press `L` on a container, or run `:DockyardLogs <container>`. Logs open in a split below, or in a float when Dockyard floats. The container panel has a Logs tab too.
+
+> [!NOTE]
+> Logs need [lens.nvim](https://github.com/emrearmagan/lens.nvim). It reads, parses, filters and colors them.
+
+Read files inside a container, transform its logs or add colors under `logs`:
+
+```lua
+require("dockyard").setup({
+  logs = {
+    -- Every container shows its docker logs. Give it sources for more, a tab each.
+    -- They're lens sources (:h lens-docker). Leave out `type` and `container`
+    -- to read this container's docker logs.
     containers = {
-      -- Override highlights only
-      ["postgres"] = {
-        highlights = {
-          { pattern = "%f[%a]ERROR%f[%A]", group = "ErrorMsg" },
-        },
-      },
-      -- Mix docker logs with file sources
-      ["api"] = {
-        _order = { "time", "level", "message" },
-        sources = {
-          { name = "Docker Logs" },   -- stdout/stderr, no path needed
-          {
-            name = "App Logs",
-            path = "/var/log/app.json",
-            parser = "json",
-            tails = 200,
-            format = function(entry)
-              return {
-                time = entry.timestamp and entry.timestamp:sub(12, 19) or "--:--:--",
-                level = (entry.level or "info"):upper(),
-                message = entry.message or "",
-              }
+      api = {
+        { name = "stdout" },
+        {
+          name = "app",
+          path = "/var/log/app.json", -- a log file inside the container
+          max_lines = 2000, -- default 5000
+          transform = { -- :h lens-transform
+            function(rec)
+              return rec.fields.level ~= "debug" and rec or nil
             end,
           },
         },
       },
     },
-    default_highlights = { ... } -- Optional global default highlights. Comes with default rules, but you can override them.
+    -- On top of the colors for levels, times, 4xx and 5xx and the words you filter for
+    highlights = { -- :h lens-highlight-rules
+      { pattern = "user=%w+", group = "Identifier" },
+      { pattern = "cache hit", color = "#50fa7b" },
+    },
   },
 })
 ```
-
-## LogLens
-
-Open LogLens from the containers tab with `L`. Each container can define one or more log sources.
-
-### Source options
-
-- `name` string (optional)
-- `path` string (optional) — omit to stream docker stdout/stderr (`docker logs -f`)
-- `parser` `"json" | "text"` (defaults to `"text"` when no path)
-- `format` function (optional when no path; receives `(entry, ctx)`)
-- `tails` number (optional, default `100`)
-
-Container-level defaults (applied to all sources unless overridden):
-
-- `_order` `string[]` (optional column order)
-- `format` function
-- `highlights` `LogHighlightRule[]` (optional; sensible defaults applied when omitted)
-- `max_lines` number (optional, default `1000`)
-- `tails` number (optional, default `100`)
-
-If no `sources` are configured for a container, docker logs are streamed automatically.
-
-#### Text parser
-
-For text parser, `format` receives `(line, ctx)`.
-
-```lua
-{
-  name = "Postgres Logs",
-  parser = "text",
-  _order = { "logs" },
-  format = function(line, ctx)
-    return {
-      source = ctx.name or "-",
-      logs = line,
-    }
-  end,
-}
-```
-
-#### JSON parser
-
-For JSON parser, `format` receives `(entry, ctx)` where `ctx` includes source metadata (`name`, `path`, `parser`).
-
-```lua
-{
-  name = "Backend JSON",
-  path = "/var/log/backend.json",
-  parser = "json",
-  max_lines = 2000,
-  tails = 150,
-
-  _order = { "time", "level", "message", "context" },
-  format = function(entry, ctx)
-    local ts = entry.timestamp and entry.timestamp:sub(12, 19) or "--:--:--"
-    local level = (entry.level or "info"):upper()
-    local ectx = entry.context or {}
-    local user = ectx.user_id or "-"
-    local trace = entry.trace_id or ectx.trace_id or "-"
-    return {
-      time = ts,
-      level = level,
-      source = ctx.name or "-",
-      message = entry.message or "",
-      context = string.format("user=%s trace=%s", user, trace),
-    }
-  end,
-  highlights = {
-     { pattern = "%d%d:%d%d:%d%d", group = "Comment" },
-     { pattern = "%f[%a]ERROR%f[^%a]", group = "ErrorMsg" },
-     { pattern = "%f[%a]WARN%f[^%a]", group = "WarningMsg" },
-     { pattern = "%f[%a]INFO%f[^%a]", group = "Identifier" },
-     { pattern = "%d+%.%d+%.%d+%.%d+", group = "Special" },
-     { pattern = "/api/[%w_/%-%.]+", color = "#8be9fd" },
-  }
-}
-```
-
-## Highlight Rules
-
-Each rule supports:
-
-- `pattern` (required)
-- `group` (highlight group)
-- `color` (hex color)
-
-> [!NOTE]
-> Dockyard comes with some default highlights, but you can override or extend them with your own rules.
 
 ## Commands
 
@@ -212,6 +133,7 @@ Each rule supports:
 - `:DockyardBuild` - build a Docker image from the nearest `Dockerfile`. Tags the image after the parent directory name.
 - `:DockyardRun` - runs Docker Compose services (`docker compose up -d --force-recreate`). SUpports visual selection.
 - `:DockyardFiles <container> [path]` - browse a container's filesystem at `path` (defaults to `/`).
+- `:DockyardLogs <container>` - open the logs of a container
 
 ## Keymaps
 
@@ -250,12 +172,14 @@ require("dockyard").setup({
     volumes = {
       remove = "d",
     },
-    loglens = {
+    logs = {
       close = "q",
       toggle_follow = "f",
       toggle_raw = "r",
       filter = "/",
       clear_filter = "c",
+      next_source = "<Tab>",
+      prev_source = "<S-Tab>",
       open_detail = { "<CR>", "K" },
       help = "g?",
     },

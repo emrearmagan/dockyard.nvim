@@ -31,7 +31,7 @@ local M = {}
 ---@class DockyardVolumesKeymaps
 ---@field remove? DockyardKeymapValue
 
----@class DockyardLogLensKeymaps
+---@class DockyardLogsKeymaps
 ---@field close? DockyardKeymapValue
 ---@field toggle_follow? DockyardKeymapValue
 ---@field toggle_raw? DockyardKeymapValue
@@ -48,7 +48,7 @@ local M = {}
 ---@field images? DockyardImagesKeymaps
 ---@field networks? DockyardNetworksKeymaps
 ---@field volumes? DockyardVolumesKeymaps
----@field loglens? DockyardLogLensKeymaps
+---@field logs? DockyardLogsKeymaps
 
 ---@param value DockyardKeymapValue
 ---@return string[]|nil
@@ -207,16 +207,16 @@ local VOLUMES_IDS = {
 	"volumes.remove",
 }
 
-local LOGLENS_IDS = {
-	"loglens.close",
-	"loglens.toggle_follow",
-	"loglens.toggle_raw",
-	"loglens.filter",
-	"loglens.clear_filter",
-	"loglens.next_source",
-	"loglens.prev_source",
-	"loglens.open_detail",
-	"loglens.help",
+local LOGS_IDS = {
+	"logs.close",
+	"logs.toggle_follow",
+	"logs.toggle_raw",
+	"logs.filter",
+	"logs.clear_filter",
+	"logs.next_source",
+	"logs.prev_source",
+	"logs.open_detail",
+	"logs.help",
 }
 
 local function concat(...)
@@ -237,7 +237,7 @@ function M.validate()
 		images = conflicts_for(concat(UI_IDS, IMAGES_IDS), {}),
 		networks = conflicts_for(concat(UI_IDS, NETWORKS_IDS), {}),
 		volumes = conflicts_for(concat(UI_IDS, VOLUMES_IDS), {}),
-		loglens = conflicts_for(LOGLENS_IDS, {}),
+		logs = conflicts_for(LOGS_IDS, {}),
 	}
 end
 

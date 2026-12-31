@@ -15,6 +15,12 @@ function M.check()
 		vim.health.error("vim.system unavailable; Neovim >= 0.10 required")
 	end
 
+	if pcall(require, "lens") then
+		vim.health.ok("lens.nvim found")
+	else
+		vim.health.warn("lens.nvim not found; container logs need it")
+	end
+
 	local has_toggleterm, _ = pcall(require, "toggleterm.terminal")
 	if has_toggleterm then
 		vim.health.ok("toggleterm.nvim found")
