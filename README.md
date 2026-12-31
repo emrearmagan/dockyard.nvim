@@ -46,7 +46,6 @@ Dockyard provides a single Docker workspace inside Neovim. You can inspect conta
 - Neovim `>= 0.10`
 - Docker CLI available in `$PATH`
 - [`emrearmagan/lens.nvim`](https://github.com/emrearmagan/lens.nvim) for container logs
-- [`akinsho/toggleterm.nvim`](https://github.com/akinsho/toggleterm.nvim) (optional, for `T` shell keymap)
 
 ## Installation
 
@@ -57,7 +56,6 @@ Dockyard provides a single Docker workspace inside Neovim. You can inspect conta
   "emrearmagan/dockyard.nvim",
   dependencies = {
     "emrearmagan/lens.nvim", -- container logs
-    "akinsho/toggleterm.nvim", -- optional
   },
   config = function()
     require("dockyard").setup({})
@@ -86,6 +84,12 @@ require("dockyard").setup({
     -- Sidebar width, in columns or as a share of the screen below 1
     width = 0.4,
   },
+  -- How `T` opens a shell, cmd is "docker exec -it <id> sh".
+  -- Use your own terminal plugin here, like `Snacks.terminal(cmd)`.
+  terminal = function(cmd)
+    vim.cmd("15split | terminal " .. cmd)
+    vim.cmd.startinsert()
+  end,
 })
 ```
 

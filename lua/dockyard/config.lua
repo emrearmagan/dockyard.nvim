@@ -5,6 +5,10 @@
 --       layout = "right", -- "tab", "left" or "right"
 --       width = 0.4, -- sidebar width, in columns or as a share of the screen below 1
 --     },
+--     -- How `T` opens a shell, cmd is "docker exec -it <id> sh". A split by default.
+--     terminal = function(cmd)
+--       Snacks.terminal(cmd)
+--     end,
 --     logs = {
 --       -- Every container shows its docker logs. Give it sources for more, a tab each.
 --       -- They're lens sources (:h lens-docker). Leave out `type` and `container`
@@ -52,6 +56,7 @@
 
 --- @class DockyardConfig
 --- @field display? DisplayConfig Display settings
+--- @field terminal? fun(cmd: string) Opens a container shell, cmd is "docker exec -it <id> sh"
 --- @field logs? DockyardLogsConfig Container logs
 --- @field keymaps? DockyardKeymapsConfig Keybindings (see core/keymaps.lua for type)
 
@@ -67,6 +72,10 @@ M.options = {
 		layout = "tab",
 		width = 0.4,
 	},
+	terminal = function(cmd)
+		vim.cmd("15split | terminal " .. cmd)
+		vim.cmd.startinsert()
+	end,
 	logs = {
 		containers = {},
 		highlights = {},

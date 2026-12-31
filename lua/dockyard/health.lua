@@ -15,13 +15,6 @@ function M.check()
 		vim.health.warn("lens.nvim not found; container logs need it")
 	end
 
-	local has_toggleterm, _ = pcall(require, "toggleterm.terminal")
-	if has_toggleterm then
-		vim.health.ok("toggleterm.nvim found")
-	else
-		vim.health.warn("toggleterm.nvim not found")
-	end
-
 	--- Docker
 	vim.health.start("Docker")
 	if vim.fn.executable("docker") == 1 then

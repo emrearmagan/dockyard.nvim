@@ -1,9 +1,9 @@
 local actions = require("dockyard.ui.actions.containers")
+local config = require("dockyard.config")
 local data_state = require("dockyard.state")
 local highlights = require("dockyard.ui.highlights")
 local icons = require("dockyard.ui.icons")
 local table_view = require("dockyard.ui.components.table")
-local ui_state = require("dockyard.ui.state")
 local view = require("dockyard.ui.views.view")
 
 ---@return table[]
@@ -150,7 +150,7 @@ return view.new({
 			id = "containers.open_terminal",
 			desc = "Open terminal",
 			run = function(node)
-				require("dockyard.ui.views.terminal").open(node.item.id, "sh", { win = ui_state.win_id })
+				config.options.terminal("docker exec -it " .. node.item.id .. " sh")
 			end,
 			kind = "container",
 		},
