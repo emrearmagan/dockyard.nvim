@@ -36,7 +36,7 @@ local function move(step)
 		return
 	end
 
-	local cursor = vim.api.nvim_win_get_cursor(0)
+	local cursor = vim.api.nvim_win_get_cursor(ui_state.win_id)
 	local target_idx = nearest_row_index(lines, cursor[1]) + step
 	if target_idx < 1 then
 		target_idx = 1
@@ -44,7 +44,7 @@ local function move(step)
 		target_idx = #lines
 	end
 
-	vim.api.nvim_win_set_cursor(0, { lines[target_idx], 0 })
+	vim.api.nvim_win_set_cursor(ui_state.win_id, { lines[target_idx], 0 })
 end
 
 function M.down()
@@ -60,7 +60,7 @@ function M.first()
 	if #lines == 0 then
 		return
 	end
-	vim.api.nvim_win_set_cursor(0, { lines[1], 0 })
+	vim.api.nvim_win_set_cursor(ui_state.win_id, { lines[1], 0 })
 end
 
 function M.last()
@@ -68,7 +68,7 @@ function M.last()
 	if #lines == 0 then
 		return
 	end
-	vim.api.nvim_win_set_cursor(0, { lines[#lines], 0 })
+	vim.api.nvim_win_set_cursor(ui_state.win_id, { lines[#lines], 0 })
 end
 
 return M
