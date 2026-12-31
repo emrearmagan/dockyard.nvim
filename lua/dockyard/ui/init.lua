@@ -4,13 +4,12 @@ local statusline = require("dockyard.ui.statusline")
 local keymaps = require("dockyard.ui.keymaps")
 local ui_utils = require("dockyard.ui.utils")
 local config = require("dockyard.config")
-local containers_view = require("dockyard.ui.views.containers.init")
 local view_modules = {
-	containers = containers_view,
-	compose = containers_view,
-	images = require("dockyard.ui.views.images.init"),
-	networks = require("dockyard.ui.views.networks.init"),
-	volumes = require("dockyard.ui.views.volumes.init"),
+	containers = require("dockyard.ui.views.containers"),
+	compose = require("dockyard.ui.views.compose"),
+	images = require("dockyard.ui.views.images"),
+	networks = require("dockyard.ui.views.networks"),
+	volumes = require("dockyard.ui.views.volumes"),
 }
 
 local win_config_by_mode = ui_utils.win_config_by_mode
@@ -100,9 +99,6 @@ local function open_with(mode, win_config_fn)
 		refresh = M.refresh,
 		next_view = M.next_view,
 		prev_view = M.prev_view,
-		open_help = function()
-			require("dockyard.ui.popups.help").toggle({ buffer = state.buf_id })
-		end,
 	})
 
 	require("dockyard.ui.popups.help").register_command("Commands", {

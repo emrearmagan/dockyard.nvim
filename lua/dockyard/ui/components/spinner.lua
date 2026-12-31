@@ -1,27 +1,7 @@
 local M = {}
 
 local FRAMES = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
-local DEFAULT_INTERVAL_NS = 100000000
 local DEFAULT_INTERVAL_MS = 120
-
----@param interval_ns integer|nil
----@return string
-function M.frame(interval_ns)
-	local interval = interval_ns or DEFAULT_INTERVAL_NS
-	if interval <= 0 then
-		interval = DEFAULT_INTERVAL_NS
-	end
-	local idx = (math.floor(vim.loop.hrtime() / interval) % #FRAMES) + 1
-	return FRAMES[idx]
-end
-
----@param text string|nil
----@param interval_ns integer|nil
----@return string
-function M.with_text(text, interval_ns)
-	local label = text or "Loading..."
-	return string.format("%s %s", M.frame(interval_ns), label)
-end
 
 ---@class SpinnerInstance
 ---@field frame_index integer
