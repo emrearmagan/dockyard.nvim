@@ -376,10 +376,10 @@ return {
 		return items
 	end,
 	tabs = {
-		{ key = "logs", label = "Logs", render = render_logs, stop = stop_logs },
 		{ key = "stats", label = "Stats", render = render_stats, stop = stop_stats_stream },
 		{ key = "env", label = "Env", inspect = details.env },
 		{ key = "config", label = "Configuration", inspect = render_config },
 		{ key = "top", label = "Top", render = render_top, stop = stop_top_stream },
+		{ key = "logs", label = "Logs", render = render_logs, stop = stop_logs },
 	},
 }

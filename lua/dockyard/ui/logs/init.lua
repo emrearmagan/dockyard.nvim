@@ -51,13 +51,22 @@ local function hl(group, text)
 	return "%#" .. group .. "#" .. text .. "%*"
 end
 
+---A tab label with the number key that opens it.
+---@param i integer 0 for all sources
+---@param name string
+---@return string
+local function tab(i, name)
+	local label = i < 9 and ((i + 1) .. " " .. name) or name
+	return hl(state.tab == i and "DockyardTitle" or "DockyardMuted", label)
+end
+
 ---@return string
 local function header()
 	local left = { " " .. hl("DockyardTitle", icons.icon("docker") .. " " .. state.name) }
 	if #state.sources > 1 then
-		left[#left + 1] = hl(state.tab == 0 and "DockyardTitle" or "DockyardMuted", "All")
+		left[#left + 1] = tab(0, "All")
 		for i, s in ipairs(state.sources) do
-			left[#left + 1] = hl(state.tab == i and "DockyardTitle" or "DockyardMuted", s.name)
+			left[#left + 1] = tab(i, s.name)
 		end
 	end
 
@@ -66,8 +75,7 @@ local function header()
 		right[#right + 1] = hl("DockyardMuted", "/ ") .. state.query:gsub("%%", "%%%%")
 	end
 	right[#right + 1] = state.follow and hl("DockyardRunning", "● Live") or hl("DockyardMuted", "● Paused")
-	right[#right + 1] = hl("DockyardMuted", "g? help") .. " "
-	return table.concat(left, "   ") .. "%=" .. table.concat(right, "   ")
+	return table.concat(left, "   ") .. "%=" .. table.concat(right, "   ") .. " "
 end
 
 ---The records of the tab, nil while loading, and the source of each when it shows all of them.
