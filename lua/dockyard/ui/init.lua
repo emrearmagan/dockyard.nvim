@@ -12,8 +12,6 @@ local view_modules = {
 	volumes = require("dockyard.ui.views.volumes"),
 }
 
-local win_config_by_mode = ui_utils.win_config_by_mode
-
 ---@param on_done fun()|nil
 ---@param opts { force_update?: boolean }|nil
 local function update_active_view(on_done, opts)
@@ -53,44 +51,54 @@ local function setup_active_view()
 	end
 end
 
-local function open_with(mode, win_config_fn)
-	local views = config.options.display.views or { "containers", "images", "networks", "volumes" }
+---Runs however the window closes, so `:q` cleans up like `q`.
+---@param win integer
+local function on_close(win)
+	if state.win_id ~= win then
+		return
+	end
+	teardown_active_view()
+	keymaps.unregister_global(state.buf_id)
+	statusline.reset()
+	if state.prev_win and vim.api.nvim_win_is_valid(state.prev_win) then
+		vim.api.nvim_set_current_win(state.prev_win)
+	end
+	state.win_id = nil
+	state.tab_id = nil
+	state.prev_win = nil
+end
+
+local function open_tab()
+	local views = config.options.display.views
 	if #views > 0 and not vim.tbl_contains(views, state.current_view) then
 		state.current_view = views[1]
 	end
 
 	state.prev_win = vim.api.nvim_get_current_win()
-	state.mode = mode
 	statusline.reset()
 
 	if state.buf_id == nil or not vim.api.nvim_buf_is_valid(state.buf_id) then
 		state.buf_id = ui_utils.create_buf()
+		require("dockyard.ui.popups.help").register_command("Commands", {
+			{ name = "Dockyard", desc = "Open Dockyard UI" },
+			{ name = "DockyardBuild", desc = "Build Docker image from current Dockerfile" },
+			{ name = "DockyardRun", desc = "Run Docker Compose services" },
+			{ name = "DockyardFiles", desc = "Browse a container's filesystem" },
+		}, { buffer = state.buf_id, index = 999 })
 	end
 
-	if mode == "full" then
-		vim.cmd("tabnew")
-		state.tab_id = vim.api.nvim_get_current_tabpage()
-		state.win_id = vim.api.nvim_get_current_win()
-		local tab_buf = vim.api.nvim_get_current_buf()
-		vim.api.nvim_win_set_buf(state.win_id, state.buf_id)
-		if tab_buf ~= state.buf_id and vim.api.nvim_buf_is_valid(tab_buf) then
-			pcall(vim.api.nvim_buf_delete, tab_buf, { force = true })
-		end
-	else
-		state.win_id = vim.api.nvim_open_win(state.buf_id, true, win_config_fn())
-		state.tab_id = nil
-	end
-	ui_utils.apply_win_config(state.win_id, mode)
+	vim.cmd("tab sbuffer " .. state.buf_id)
+	state.tab_id = vim.api.nvim_get_current_tabpage()
+	state.win_id = vim.api.nvim_get_current_win()
+	ui_utils.apply_win_config(state.win_id)
 	statusline.attach(state.win_id)
-	local attached_win = state.win_id
+	local win = state.win_id
 	vim.api.nvim_create_autocmd("WinClosed", {
-		pattern = tostring(attached_win),
+		pattern = tostring(win),
 		once = true,
 		callback = function()
 			vim.schedule(function()
-				if state.win_id == attached_win and not vim.api.nvim_win_is_valid(attached_win) then
-					statusline.reset()
-				end
+				on_close(win)
 			end)
 		end,
 	})
@@ -101,19 +109,11 @@ local function open_with(mode, win_config_fn)
 		prev_view = M.prev_view,
 	})
 
-	require("dockyard.ui.popups.help").register_command("Commands", {
-		{ name = "Dockyard", desc = "Open Dockyard UI" },
-		{ name = "DockyardFloat", desc = "Open Dockyard floating UI" },
-		{ name = "DockyardBuild", desc = "Build Docker image from current Dockerfile" },
-		{ name = "DockyardRun", desc = "Run Docker Compose services" },
-		{ name = "DockyardFiles", desc = "Browse a container's filesystem" },
-	}, { buffer = state.buf_id, index = 999 })
-
 	return state.win_id
 end
 
 local function cycle_view(step)
-	local views = config.options.display.views or { "containers", "images", "networks" }
+	local views = config.options.display.views
 	if #views == 0 then
 		return
 	end
@@ -134,18 +134,9 @@ local function cycle_view(step)
 end
 
 M.resize = function()
-	if not M.is_open() then
-		return
-	end
-
-	if state.mode == "full" then
+	if M.is_open() then
 		update_active_view(nil)
-		return
 	end
-
-	local config_fn = win_config_by_mode[state.mode] or ui_utils.panel_win_config
-	vim.api.nvim_win_set_config(state.win_id, config_fn())
-	update_active_view(nil)
 end
 
 M.is_open = function()
@@ -159,20 +150,7 @@ M.open = function()
 		return state.win_id
 	end
 
-	local win_id = open_with("panel", ui_utils.panel_win_config)
-	setup_active_view()
-	update_active_view(nil, { force_update = true })
-	return win_id
-end
-
-M.open_full = function()
-	if M.is_open() then
-		vim.api.nvim_set_current_win(state.win_id)
-		update_active_view(nil)
-		return state.win_id
-	end
-
-	local win_id = open_with("full", ui_utils.full_win_config)
+	local win_id = open_tab()
 	setup_active_view()
 	update_active_view(nil, { force_update = true })
 	return win_id
@@ -180,34 +158,13 @@ end
 
 M.close = function()
 	if not M.is_open() then
-		statusline.reset()
 		return
 	end
-
-	if state.mode == "full" then
-		if state.tab_id ~= nil and vim.api.nvim_tabpage_is_valid(state.tab_id) then
-			local current_tab = vim.api.nvim_get_current_tabpage()
-			if current_tab ~= state.tab_id then
-				vim.api.nvim_set_current_tabpage(state.tab_id)
-			end
-			vim.cmd("tabclose")
-		end
-	else
-		vim.api.nvim_win_close(state.win_id, true)
+	-- The last tab can't close, so open an empty one first.
+	if #vim.api.nvim_list_tabpages() == 1 then
+		vim.cmd("tabnew")
 	end
-	state.win_id = nil
-	statusline.reset()
-
-	if state.prev_win ~= nil and vim.api.nvim_win_is_valid(state.prev_win) then
-		vim.api.nvim_set_current_win(state.prev_win)
-	end
-
-	state.prev_win = nil
-	state.tab_id = nil
-	teardown_active_view()
-	if state.buf_id ~= nil then
-		keymaps.unregister_global(state.buf_id)
-	end
+	vim.cmd.tabclose(vim.api.nvim_tabpage_get_number(state.tab_id))
 end
 
 M.refresh = function()

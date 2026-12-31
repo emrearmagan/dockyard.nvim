@@ -222,39 +222,16 @@ local function details()
 	end
 end
 
----@return table
-local function float_config()
-	local width = math.max(60, math.floor(vim.o.columns * 0.7))
-	local height = math.max(12, math.floor(vim.o.lines * 0.5))
-	return {
-		relative = "editor",
-		width = width,
-		height = height,
-		row = math.floor((vim.o.lines - height) / 2),
-		col = math.floor((vim.o.columns - width) / 2),
-		style = "minimal",
-		border = "rounded",
-		-- Above the floating Dockyard UI, below its popups.
-		zindex = 150,
-	}
-end
-
----A float over the floating UI, else a split below the current window.
 local function open_window()
 	local source_win = vim.api.nvim_get_current_win()
-	local float = vim.api.nvim_win_get_config(source_win).relative ~= ""
 	state.from = source_win
 	state.buf = vim.api.nvim_create_buf(false, true)
 	vim.bo[state.buf].filetype = "dockyard-logs"
 	vim.bo[state.buf].modifiable = false
-	if float then
-		state.win = vim.api.nvim_open_win(state.buf, true, float_config())
-	else
-		local height = math.max(8, math.floor(vim.api.nvim_win_get_height(source_win) * 0.4))
-		state.win = vim.api.nvim_open_win(state.buf, true, { split = "below", win = source_win, height = height })
-		vim.wo[state.win].winfixheight = true
-	end
-	utils.apply_win_config(state.win, float and "panel" or "full")
+	local height = math.max(8, math.floor(vim.api.nvim_win_get_height(source_win) * 0.4))
+	state.win = vim.api.nvim_open_win(state.buf, true, { split = "below", win = source_win, height = height })
+	vim.wo[state.win].winfixheight = true
+	utils.apply_win_config(state.win)
 	statusline.inherit(state.win, source_win)
 
 	local items = {}
@@ -324,13 +301,9 @@ local function open_window()
 	vim.api.nvim_create_autocmd("VimResized", {
 		group = group,
 		callback = function()
-			if not is_open() then
-				return
+			if is_open() then
+				draw()
 			end
-			if vim.api.nvim_win_get_config(state.win).relative ~= "" then
-				vim.api.nvim_win_set_config(state.win, float_config())
-			end
-			draw()
 		end,
 	})
 	vim.api.nvim_create_autocmd("WinClosed", {
@@ -361,7 +334,6 @@ function M.close()
 	if is_open() then
 		vim.api.nvim_win_close(state.win, true)
 	end
-	-- Closing a float sends focus to the previous window, which can be a closed popup.
 	if state.from and vim.api.nvim_win_is_valid(state.from) then
 		vim.api.nvim_set_current_win(state.from)
 	end

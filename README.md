@@ -59,8 +59,6 @@ Dockyard provides a single Docker workspace inside Neovim. You can inspect conta
     "emrearmagan/lens.nvim", -- container logs
     "akinsho/toggleterm.nvim", -- optional
   },
-  cmd = { "Dockyard", "DockyardFloat" },
-  lazy = true,
   config = function()
     require("dockyard").setup({})
   end,
@@ -89,7 +87,7 @@ require("dockyard").setup({
 
 ## Logs
 
-Press `L` on a container, or run `:DockyardLogs <container>`. Logs open in a split below, or in a float when Dockyard floats. The container panel has a Logs tab too.
+Press `L` on a container, or run `:DockyardLogs <container>`. Logs open in a split below. The container panel has a Logs tab too.
 
 > [!NOTE]
 > Logs need [lens.nvim](https://github.com/emrearmagan/lens.nvim). It reads, parses, filters and colors them.
@@ -129,7 +127,6 @@ require("dockyard").setup({
 ## Commands
 
 - `:Dockyard` - open fullscreen UI
-- `:DockyardFloat` - open floating UI
 - `:DockyardBuild` - build a Docker image from the nearest `Dockerfile`. Tags the image after the parent directory name.
 - `:DockyardRun` - runs Docker Compose services (`docker compose up -d --force-recreate`). SUpports visual selection.
 - `:DockyardFiles <container> [path]` - browse a container's filesystem at `path` (defaults to `/`).

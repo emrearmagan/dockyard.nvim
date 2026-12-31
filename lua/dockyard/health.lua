@@ -9,12 +9,6 @@ function M.check()
 		vim.health.ok("Neovim version compatible")
 	end
 
-	if type(vim.system) == "function" then
-		vim.health.ok("vim.system available")
-	else
-		vim.health.error("vim.system unavailable; Neovim >= 0.10 required")
-	end
-
 	if pcall(require, "lens") then
 		vim.health.ok("lens.nvim found")
 	else
@@ -46,26 +40,6 @@ function M.check()
 		end
 	else
 		vim.health.error("Docker CLI not found")
-	end
-
-	--- Plugin
-	vim.health.start("Plugin")
-	if vim.g.loaded_dockyard then
-		vim.health.ok("Plugin loaded")
-	else
-		vim.health.info("Plugin not loaded yet")
-	end
-
-	if vim.fn.exists(":Dockyard") > 0 then
-		vim.health.ok(":Dockyard command registered")
-	else
-		vim.health.error(":Dockyard command not found; call require('dockyard').setup()")
-	end
-
-	if vim.fn.exists(":DockyardFloat") > 0 then
-		vim.health.ok(":DockyardFloat command registered")
-	else
-		vim.health.error(":DockyardFloat command not found; call require('dockyard').setup()")
 	end
 
 	--- Keymaps

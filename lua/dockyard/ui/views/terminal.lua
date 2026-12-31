@@ -6,7 +6,6 @@ local statusline = require("dockyard.ui.statusline")
 
 -- One Sessions per container. Those are for reference
 local toggleterm_sessions = {}
-local float_session = nil
 
 local function build_exec_cmd(container_id, shell)
 	shell = shell or "sh"
@@ -31,69 +30,7 @@ local function focus_term_if_open(term, source_win)
 	return true
 end
 
-local function open_panel_terminal(Terminal, container_id, shell, source_win)
-	if float_session ~= nil and float_session.container_id ~= container_id then
-		pcall(function()
-			float_session.term:close()
-		end)
-		float_session = nil
-	end
-
-	if float_session == nil then
-		local ok_new, term = pcall(Terminal.new, Terminal, {
-			cmd = build_exec_cmd(container_id, shell),
-			direction = "float",
-			hidden = true,
-			close_on_exit = true,
-			float_opts = {
-				border = "curved",
-				zindex = 260,
-				width = math.floor(vim.o.columns * 0.7),
-				height = math.floor(vim.o.lines * 0.5),
-			},
-			on_open = function()
-				vim.cmd("startinsert")
-			end,
-			on_exit = function(t)
-				vim.schedule(function()
-					if t ~= nil and is_valid_win(t.window) then
-						pcall(vim.api.nvim_win_close, t.window, true)
-					end
-				end)
-				float_session = nil
-			end,
-		})
-		if not ok_new then
-			vim.notify("Dockyard: failed to create toggleterm session", vim.log.levels.ERROR)
-			return false
-		end
-
-		float_session = {
-			container_id = container_id,
-			term = term,
-		}
-	end
-
-	if focus_term_if_open(float_session.term, source_win) then
-		return true
-	end
-
-	local ok_open = pcall(function()
-		float_session.term:open()
-	end)
-	if not ok_open then
-		vim.notify("Dockyard: failed to open toggleterm session", vim.log.levels.ERROR)
-		return false
-	end
-
-	if is_valid_win(float_session.term.window) then
-		statusline.inherit(float_session.term.window, source_win)
-	end
-
-	return true
-end
-
-local function open_full_terminal(Terminal, container_id, shell, target_win, source_win)
+local function open_terminal(Terminal, container_id, shell, target_win, source_win)
 	local session = toggleterm_sessions[container_id]
 	if session == nil then
 		local ok_new, new_session = pcall(Terminal.new, Terminal, {
@@ -154,20 +91,9 @@ local function open_with_toggleterm(container_id, shell, ctx)
 		return false
 	end
 
-	local Terminal = mod.Terminal
-	local mode = (ctx and ctx.mode) or "panel"
 	local target_win = ctx and ctx.win
 	local source_win = is_valid_win(target_win) and target_win or vim.api.nvim_get_current_win()
-
-	if mode == "panel" then
-		return open_panel_terminal(Terminal, container_id, shell, source_win)
-	end
-
-	if mode == "full" then
-		return open_full_terminal(Terminal, container_id, shell, target_win, source_win)
-	end
-
-	return false
+	return open_terminal(mod.Terminal, container_id, shell, target_win, source_win)
 end
 
 function M.open(container_id, shell, ctx)

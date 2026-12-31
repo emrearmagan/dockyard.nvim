@@ -150,10 +150,7 @@ return view.new({
 			id = "containers.open_terminal",
 			desc = "Open terminal",
 			run = function(node)
-				require("dockyard.ui.views.terminal").open(node.item.id, "sh", {
-					mode = ui_state.mode,
-					win = ui_state.win_id,
-				})
+				require("dockyard.ui.views.terminal").open(node.item.id, "sh", { win = ui_state.win_id })
 			end,
 			kind = "container",
 		},
