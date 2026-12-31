@@ -49,7 +49,6 @@ local groups = {
 	DockyardFooterSuccess = { bg = palette.bg_soft, fg = palette.green, bold = true },
 	DockyardFooterPending = { bg = palette.bg_soft, fg = palette.orange, bold = true },
 	DockyardFooterAccent = { bg = palette.bg_soft, fg = palette.mauve, bold = true },
-	DockyardFooterHelp = { bg = palette.bg_soft, fg = palette.orange, bold = true },
 	DockyardBorder = { link = "FloatBorder" },
 	DockyardDim = { fg = palette.muted },
 	DockyardNormal = { link = "Normal" },

@@ -1,58 +1,52 @@
---- @alias LogParserType "json"|"text"
---- "json" = always parse as JSON
---- "text" = treat as plain text, no parsing
-
---- A single highlight rule. Matches a Lua pattern and applies a color.
---- Use EITHER 'group' (Neovim highlight group) OR 'color' (hex), not both.
----
---- @class LogHighlightRule
---- @field pattern string    Lua pattern to match (e.g., "%[ERROR%]", "%d+%.%d+%.%d+%.%d+")
---- @field group? string     Neovim highlight group (e.g., "DiagnosticError", "Comment")
---- @field color? string     Hex color (e.g., "#ff5555", "#50fa7b")
----
---- Examples:
----   { pattern = "%[ERROR%]", group = "DiagnosticError" }  -- Use built-in group
----   { pattern = "%[CRITICAL%]", color = "#ff0000" }       -- Use custom hex color
----   { pattern = "%d%d:%d%d:%d%d", group = "Comment" }     -- Timestamps gray
-
---- A log source defines where to get logs and how to display them.
---- A container can have multiple sources (docker output, various log files).
----
---- A log source defines where to get logs and how to display them.
---- A container can have multiple sources (docker output, various log files).
---- Omitting `path` streams docker stdout/stderr (equivalent to `docker logs -f`).
---- For path-less sources, `parser` and `format` default to plain-text if not set.
----
---- @class LogSource
---- @field name? string                       Display name (auto-generated if omitted)
---- @field path? string                       File path inside the container; omit to stream docker logs
---- @field parser? LogParserType              How to parse logs ("json" or "text"); defaults to "text" when path is absent
---- @field _order? string[]                   Optional per-source column key order override
---- @field max_lines? number                  Optional per-source max rows override
---- @field tails? number                      Number of lines to tail on initial load (default: 100)
---- @field format? fun(entry: any, ctx: table): table<string, any> Optional per-source formatter override
---- @field highlights? LogHighlightRule[]     Optional per-source highlight override
-
---- @class ContainerLogConfig
---- @field sources? LogSource[]                   Log sources for this container
---- @field _order? string[]                       Default column order for all sources
---- @field max_lines? number                      Max rows kept in memory (default: 1000)
---- @field tails? number                          Default initial tail lines for each source (default: 100)
---- @field format? fun(entry: any, ctx: table): table<string, any> Default formatter for all sources
---- @field highlights? LogHighlightRule[]         Default highlight rules for all sources
-
---- @class LogLensConfig
---- @field containers? table<string, ContainerLogConfig> Per-container configurations
---- @field default_highlights? LogHighlightRule[]        Fallback highlights for all containers (overrides built-in defaults)
+-- Example:
+--   require("dockyard").setup({
+--     display = {
+--       views = { "containers", "compose", "images", "networks", "volumes" },
+--     },
+--     logs = {
+--       -- Every container shows its docker logs. Give it sources for more, a tab each.
+--       -- They're lens sources (:h lens-docker). Leave out `type` and `container`
+--       -- to read this container's docker logs.
+--       containers = {
+--         api = {
+--           { name = "stdout" },
+--           {
+--             name = "app",
+--             path = "/var/log/app.json", -- a log file inside the container
+--             max_lines = 2000, -- default 5000
+--             transform = { -- :h lens-transform
+--               function(rec)
+--                 return rec.fields.level ~= "debug" and rec or nil
+--               end,
+--             },
+--           },
+--         },
+--       },
+--       -- On top of the colors for levels, times, 4xx and 5xx and the words you filter for
+--       highlights = { -- :h lens-highlight-rules
+--         { pattern = "user=%w+", group = "Identifier" },
+--         { pattern = "cache hit", color = "#50fa7b" },
+--       },
+--     },
+--     -- A key, a list of keys, or false to turn it off. All of them are in M.options below.
+--     keymaps = {
+--       containers = { open_logs = "L" },
+--       logs = { toggle_follow = "F", open_detail = { "<CR>", "o" } },
+--     },
+--   })
 
 --- @alias DockyardView "containers"|"compose"|"images"|"networks"|"volumes"
 
 --- @class DisplayConfig
 --- @field views? DockyardView[] Ordered list of views shown in the navbar
 
+--- @class DockyardLogsConfig
+--- @field containers? table<string, LensSource[]> Sources by container name, a tab for each. `type` defaults to "docker" and `container` to the container
+--- @field highlights? LensHighlightRule[] Colors on top of the built-in ones
+
 --- @class DockyardConfig
 --- @field display? DisplayConfig Display settings
---- @field loglens? LogLensConfig LogLens settings
+--- @field logs? DockyardLogsConfig Container logs
 --- @field keymaps? DockyardKeymapsConfig Keybindings (see core/keymaps.lua for type)
 
 local M = {}
@@ -62,8 +56,9 @@ M.options = {
 	display = {
 		views = { "containers", "images", "networks", "volumes" },
 	},
-	loglens = {
+	logs = {
 		containers = {},
+		highlights = {},
 	},
 	keymaps = {
 		ui = {
@@ -95,15 +90,14 @@ M.options = {
 		volumes = {
 			remove = "d",
 		},
-		loglens = {
+		logs = {
 			close = "q",
-			toggle_follow = "f",
-			toggle_raw = "r",
-			filter = "/",
-			clear_filter = "c",
+			toggle_follow = "F",
+			filter = "i",
+			clear_filter = "X",
 			next_source = "<Tab>",
 			prev_source = "<S-Tab>",
-			open_detail = { "<CR>", "K" },
+			open_detail = { "<CR>", "o" },
 			help = "g?",
 		},
 	},

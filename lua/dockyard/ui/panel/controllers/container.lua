@@ -3,15 +3,16 @@ local details = require("dockyard.ui.panel.details")
 local panel_state = require("dockyard.ui.panel.state")
 local icons = require("dockyard.ui.icons")
 local highlights = require("dockyard.ui.highlights")
-local log_core = require("dockyard.core.stream.loglens.core")
 local table_renderer = require("dockyard.ui.components.table")
-local highlighter = require("dockyard.ui.loglens.highlight")
 local chart = require("dockyard.ui.components.chart")
 local stats_stream = require("dockyard.core.stream.stats.stream")
 local top_stream = require("dockyard.core.stream.top.stream")
 
 local state = {
-	stream_instance = nil,
+	logs_name = nil,
+	logs_records = nil,
+	logs_err = nil,
+	logs_stop = nil,
 	stats_instance = nil,
 	stats_container_id = nil,
 	top_instance = nil,
@@ -19,39 +20,44 @@ local state = {
 
 -- Log stream
 
-local function stop_log_stream()
-	if state.stream_instance then
-		state.stream_instance:stop()
-		state.stream_instance = nil
+local function stop_logs()
+	if state.logs_stop then
+		state.logs_stop()
 	end
+	state.logs_name = nil
+	state.logs_records = nil
+	state.logs_err = nil
+	state.logs_stop = nil
 end
 
-local function ensure_log_stream(container)
-	if
-		state.stream_instance
-		and state.stream_instance.container
-		and state.stream_instance.container.id == container.id
-	then
-		return state.stream_instance
-	end
-
-	stop_log_stream()
-
-	state.stream_instance = log_core.create({
-		max_lines = 100,
-		on_entries = function(_)
+---@param width number
+---@param height number|nil
+---@return string[] lines, table[] spans
+local function render_logs(width, height)
+	local render = require("dockyard.ui.logs.render")
+	local stream = require("dockyard.core.stream.logs.stream")
+	local name = stream.name(panel_state.current_node.item)
+	if state.logs_name ~= name then
+		stop_logs()
+		state.logs_name = name
+		state.logs_stop = stream.watch(stream.sources(name)[1], "", 100, function(records, err)
+			state.logs_records = records
+			state.logs_err = err
 			require("dockyard.ui.panel").render()
-		end,
-	})
-
-	local ok, err = state.stream_instance:start(container)
-	if not ok then
-		vim.notify("Panel: " .. tostring(err), vim.log.levels.ERROR)
-		state.stream_instance = nil
-		return nil
+		end)
 	end
 
-	return state.stream_instance
+	if state.logs_err then
+		return { "", "  " .. state.logs_err }, {}
+	end
+
+	-- chips(1) + blank(1) + tabs(2) + table header and spacer(2)
+	local records = state.logs_records
+	if records and height and height > 6 then
+		records = vim.list_slice(records, 1, height - 6)
+	end
+	local lines, spans = render.lines(records, "", width)
+	return lines, spans
 end
 
 -- Top stream
@@ -106,108 +112,6 @@ local function ensure_stats_stream(container_id)
 	state.stats_container_id = container_id
 	state.stats_instance:start(container_id)
 	return state.stats_instance
-end
-
--- Logs tab rendering
-
----@param rows table[]
----@param order string[]|nil
----@return table[]
-local function infer_columns(rows, order)
-	local first = rows[1]
-	if type(first) ~= "table" then
-		return {}
-	end
-
-	local cols = {}
-	if type(order) == "table" then
-		for _, key in ipairs(order) do
-			if type(key) == "string" and first[key] ~= nil then
-				table.insert(cols, { key = key, name = key:gsub("^%l", string.upper) })
-			end
-		end
-	else
-		for key, _ in pairs(first) do
-			table.insert(cols, { key = key, name = key:gsub("^%l", string.upper) })
-		end
-	end
-
-	return cols
-end
-
----@param entries LogLensEntry[]
----@return table[] rows
-local function entries_to_rows(entries)
-	local rows = {}
-	for _, entry in ipairs(entries) do
-		if type(entry) == "table" and type(entry.data) == "table" then
-			table.insert(rows, entry.data)
-		end
-	end
-	return rows
-end
-
----@param width number
----@param height number|nil
----@return string[] lines, table[] spans
-local function render_logs(width, height)
-	local node = panel_state.current_node
-	if not node or not node.item then
-		return { "", "  No container selected" }, {}
-	end
-
-	local inst = ensure_log_stream(node.item)
-	if not inst then
-		return { "", "  Failed to start log stream" }, {}
-	end
-
-	if #inst.entries == 0 then
-		local lines = { "", "  Waiting for logs..." }
-		local spans = {
-			{ line = 1, start_col = 2, end_col = #lines[2], hl_group = "DockyardMuted" },
-		}
-		return lines, spans
-	end
-
-	-- chips(1) + blank(1) + tabs(2) + table header+divider(2) = 6 fixed lines
-	local entries = inst.entries
-	if height and height > 6 then
-		local max_rows = height - 6
-		if #entries > max_rows then
-			local sliced = {}
-			for i = #entries - max_rows + 1, #entries do
-				table.insert(sliced, entries[i])
-			end
-			entries = sliced
-		end
-	end
-
-	local source = inst.active_source or {}
-	local rows = entries_to_rows(entries)
-	local columns = infer_columns(rows, source._order)
-	if #columns == 0 then
-		return { "", "  No log data" }, {}
-	end
-
-	local tbl_lines, _, tbl_spans = table_renderer.render({
-		columns = columns,
-		rows = rows,
-		width = width,
-		margin = 1,
-		fill = false,
-	})
-
-	local rules = highlighter.normalize_rules(source.highlights)
-	if #rules > 0 then
-		for i = 3, #tbl_lines do
-			local hl_spans = highlighter.find_spans(tbl_lines[i], rules, i - 1, 0)
-			for _, s in ipairs(hl_spans) do
-				table.insert(tbl_spans, s)
-			end
-		end
-	end
-
-	return tbl_lines, tbl_spans
 end
 
 -- Stats tab rendering
@@ -472,10 +376,10 @@ return {
 		return items
 	end,
 	tabs = {
-		{ key = "logs", label = "Logs", render = render_logs, stop = stop_log_stream },
 		{ key = "stats", label = "Stats", render = render_stats, stop = stop_stats_stream },
 		{ key = "env", label = "Env", inspect = details.env },
 		{ key = "config", label = "Configuration", inspect = render_config },
 		{ key = "top", label = "Top", render = render_top, stop = stop_top_stream },
+		{ key = "logs", label = "Logs", render = render_logs, stop = stop_logs },
 	},
 }

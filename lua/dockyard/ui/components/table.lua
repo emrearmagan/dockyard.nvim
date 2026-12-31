@@ -259,6 +259,7 @@ end
 ---@field column_gap? integer Default gap between columns (default: 2).
 ---@field fill? boolean If false, do not stretch columns to available width.
 ---@field cell_hl? fun(row:table, col:TableColumn):string|nil Per-cell highlight resolver.
+---@field cell_spans? fun(row:table, col:TableColumn, text:string):{ from: integer, to: integer, group: string }[] Highlights inside a body cell, by byte.
 ---@field tree? TableTreeOpts Tree options (optional).
 
 ---Example:
@@ -329,6 +330,7 @@ function M.render(opts)
 	local width = opts.width or vim.o.columns
 	local margin = opts.margin or 2
 	local cell_hl = opts.cell_hl
+	local cell_spans = opts.cell_spans
 	local default_gap = opts.column_gap or 2
 	local fill = opts.fill and false
 
@@ -403,6 +405,16 @@ function M.render(opts)
 					end_col = col_start + #padded,
 					hl_group = hl,
 				})
+			end
+			if cell_spans then
+				for _, s in ipairs(cell_spans(row, c, cell)) do
+					table.insert(spans, {
+						line = #lines,
+						start_col = col_start + s.from,
+						end_col = col_start + s.to,
+						hl_group = s.group,
+					})
+				end
 			end
 
 			col_start = col_start + #padded + gap_after(i)

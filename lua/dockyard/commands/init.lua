@@ -105,30 +105,8 @@ function M.setup()
 	end, { desc = "Run Docker Compose services", range = true })
 
 	vim.api.nvim_create_user_command("DockyardLogs", function(opts)
-		local name = opts.fargs[1]
-		require("dockyard.core.docker").list_containers(function(result)
-			if not result.ok or type(result.data) ~= "table" then
-				vim.schedule(function()
-					vim.notify("DockyardLogs: failed to list containers", vim.log.levels.ERROR)
-				end)
-				return
-			end
-			local match
-			for _, c in ipairs(result.data) do
-				if c.name == name or (c.name and c.name:gsub("^/", "") == name) then
-					match = c
-					break
-				end
-			end
-			vim.schedule(function()
-				if not match then
-					vim.notify("DockyardLogs: container '" .. name .. "' not found", vim.log.levels.ERROR)
-					return
-				end
-				require("dockyard.ui.loglens").open(match, { mode = "split" })
-			end)
-		end)
-	end, { desc = "Open LogLens for a container", nargs = 1, complete = container_names })
+		require("dockyard.ui.logs").open({ name = opts.fargs[1] })
+	end, { desc = "Open the logs of a container", nargs = 1, complete = container_names })
 
 	vim.api.nvim_create_user_command("DockyardFiles", function(opts)
 		require("dockyard.files").open(opts.fargs[1], opts.fargs[2] or "/")

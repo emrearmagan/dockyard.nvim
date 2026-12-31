@@ -116,10 +116,13 @@ local function add(output, segment)
 	end
 end
 
----@return string|nil
-local function help_label()
+---@return DockyardStatuslineSegment[]
+local function help_segments()
 	local keys = keymaps.resolve("ui.help")
-	return keys and string.format("%s help", keys[1]) or nil
+	if not keys then
+		return {}
+	end
+	return { { text = keys[1], hl_group = BACKGROUND_HL }, { text = "help" } }
 end
 
 ---@return string
@@ -163,18 +166,20 @@ local function format()
 		text = string.format("dockyard (%s)", version()),
 		hl_group = "DockyardFooterText",
 	}
-	local help_segment = {
-		text = help_label() or "",
-		hl_group = "DockyardFooterHelp",
-	}
+	local help = help_segments()
 
 	-- Hide the version first, then help, when space runs out.
-	local help_width = segment_width(help_segment)
+	local help_width = 0
+	for _, segment in ipairs(help) do
+		help_width = help_width + segment_width(segment)
+	end
 	if segment_width(version_segment) + help_width <= remaining then
 		add(right, version_segment)
 	end
 	if help_width <= remaining then
-		add(right, help_segment)
+		for _, segment in ipairs(help) do
+			add(right, segment)
+		end
 	end
 
 	return table.concat({
