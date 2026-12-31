@@ -469,42 +469,6 @@ M.stream_stats = function(container_id, on_stats)
 end
 
 --- @param container_id string
---- @param callback fun(result: {ok: boolean, data?: ContainerStats, error?: string})
-M.container_stats = function(container_id, callback)
-	local format = table.concat({
-		"{",
-		'  "cpu_perc": {{json .CPUPerc}},',
-		'  "mem_usage": {{json .MemUsage}},',
-		'  "mem_perc": {{json .MemPerc}},',
-		'  "net_io": {{json .NetIO}},',
-		'  "block_io": {{json .BlockIO}},',
-		'  "pids": {{json .PIDs}}',
-		"}",
-	}, "")
-
-	M.run({ "stats", "--no-stream", "--format", format, container_id }, function(result)
-		if not result.ok then
-			callback(result)
-			return
-		end
-
-		local line = result.data:match("[^\r\n]+")
-		if line == nil or line == "" then
-			callback({ ok = false, error = "No stats output" })
-			return
-		end
-
-		local ok, parsed = pcall(vim.json.decode, line)
-		if not ok or parsed == nil then
-			callback({ ok = false, error = "Failed to parse stats data" })
-			return
-		end
-
-		callback({ ok = true, data = parsed })
-	end)
-end
-
---- @param container_id string
 --- @param callback fun(result: {ok: boolean, data?: string, error?: string})
 M.container_top = function(container_id, callback)
 	M.run({ "top", container_id }, function(result)

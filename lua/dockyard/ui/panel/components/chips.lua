@@ -5,11 +5,10 @@ local M = {}
 ---@field hl_group string
 
 ---@param items DockyardChipItem[]
----@param width number
 ---@param padding_x number|nil
 ---@return string line
 ---@return table[] spans
-function M.render(items, width, padding_x)
+function M.render(items, padding_x)
 	local rendered = {}
 	for _, item in ipairs(items or {}) do
 		if type(item.text) == "string" and item.text ~= "" then

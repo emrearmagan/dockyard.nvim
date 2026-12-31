@@ -51,18 +51,11 @@ function M.is_compose_file(file)
 	return false
 end
 
----Find a compose file in the given directory only.
----TODO: Might wanna search the git directory of the Project instead of just the current dir, but this is a start.
+---Find the nearest compose file in dir or one of its parents, stopping before the home folder.
 ---@param dir string
 ---@return string|nil
 function M.find_compose_file(dir)
-	for _, name in ipairs(COMPOSE_FILENAMES) do
-		local path = dir .. "/" .. name
-		if vim.loop.fs_stat(path) then
-			return path
-		end
-	end
-	return nil
+	return vim.fs.find(COMPOSE_FILENAMES, { upward = true, path = dir, stop = vim.uv.os_homedir() })[1]
 end
 
 ---Try to detect the compose service name under the cursor.

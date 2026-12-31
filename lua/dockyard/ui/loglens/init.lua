@@ -53,11 +53,7 @@ function M.open(container, opts)
 		local win
 		if mode == "split" then
 			win = window.create_window_split(buf)
-		elseif mode == "floating" then
-			win = window.create_window_floating(buf)
-		elseif mode == "fullscreen" then
-			win = window.create_window_fullscreen(buf, ui_state)
-		elseif ui_state.mode == "panel" then
+		elseif mode == "floating" or (mode ~= "fullscreen" and ui_state.mode == "panel") then
 			win = window.create_window_floating(buf)
 		else
 			win = window.create_window_fullscreen(buf, ui_state)

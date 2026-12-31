@@ -92,10 +92,9 @@ local function to_rows(entries, raw, filter, active_source_idx, show_source_col)
 	end
 
 	for _, entry in ipairs(entries or {}) do
-		if type(entry) == "table" then
-			if active_source_idx and active_source_idx > 0 and entry._source_idx ~= active_source_idx then
-				goto continue
-			end
+		local shown = type(entry) == "table"
+			and not (active_source_idx and active_source_idx > 0 and entry._source_idx ~= active_source_idx)
+		if shown then
 			local row = nil
 			if raw then
 				row = { raw = tostring(entry.raw or "") }
@@ -114,7 +113,6 @@ local function to_rows(entries, raw, filter, active_source_idx, show_source_col)
 				row_to_entry[row] = entry
 			end
 		end
-		::continue::
 	end
 	return rows, row_to_entry
 end

@@ -1,5 +1,6 @@
 [![Neovim](https://img.shields.io/badge/Neovim-0.10+-blue.svg)](https://neovim.io/)
 [![Version](https://img.shields.io/github/v/tag/emrearmagan/dockyard.nvim.svg)](https://github.com/emrearmagan/dockyard.nvim/tags)
+[![CI](https://github.com/emrearmagan/dockyard.nvim/actions/workflows/ci.yml/badge.svg)](https://github.com/emrearmagan/dockyard.nvim/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/emrearmagan/dockyard.nvim?style=flat-square&color=blue)](LICENSE)
 
 # Dockyard.nvim
@@ -262,6 +263,10 @@ require("dockyard").setup({
 })
 ```
 
+## Contributing
+
+Contributions are welcome! If you'd like to contribute, please open an [issue](https://github.com/emrearmagan/dockyard.nvim/issues) or [pull request](https://github.com/emrearmagan/dockyard.nvim/pulls) on GitHub. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
-MIT - see [LICENSE](LICENSE).
+MIT License - see [LICENSE](LICENSE) for details.

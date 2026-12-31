@@ -35,6 +35,10 @@ local loading_spinner
 ---@type string|nil
 local cached_version
 
+---@type table<integer, true>
+local windows = {}
+local lualine_paused = false
+
 local function redraw()
 	vim.cmd("redrawstatus")
 end
@@ -140,26 +144,21 @@ local function version()
 	return cached_version
 end
 
----@param segments DockyardStatuslineSegment[]
----@param current_notice DockyardStatuslineNotice|nil
----@param available integer|nil
 ---@return string
-function M.format(segments, current_notice, available)
+local function format()
 	local left, right = {}, {}
-	local remaining = available or current_width()
-	for _, segment in ipairs(segments or {}) do
+	local remaining = current_width()
+	for _, segment in ipairs(items) do
 		local normalized = copy_segment(segment)
 		add(normalized.align == "right" and right or left, normalized)
 		remaining = remaining - segment_width(normalized)
 	end
-	if current_notice then
-		local notice_segment = {
-			text = normalize(current_notice.text),
-			hl_group = current_notice.hl_group,
-		}
-		add(right, notice_segment)
-		remaining = remaining - segment_width(notice_segment)
-	end
+	local notice_segment = {
+		text = normalize(notice.text),
+		hl_group = notice.hl_group,
+	}
+	add(right, notice_segment)
+	remaining = remaining - segment_width(notice_segment)
 	local version_segment = {
 		text = string.format("dockyard (%s)", version()),
 		hl_group = "DockyardFooterText",
@@ -227,53 +226,58 @@ local function notice_style(level)
 	return icons.icon(level), highlights[level] or "DockyardFooterText"
 end
 
----@param win any
----@return boolean
-local function valid_window(win)
-	if type(win) ~= "number" then
-		return false
-	end
-
-	local ok, valid = pcall(vim.api.nvim_win_is_valid, win)
-	return ok and valid
+local function clear_notice()
+	notice.token = notice.token + 1
+	stop_loading()
+	notice.text = ""
+	notice.hl_group = "DockyardFooterText"
+	redraw()
 end
 
----@param win integer
 ---@return boolean
-function M.is_attached(win)
-	if not valid_window(win) then
-		return false
+local function current_tab_attached()
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if windows[win] then
+			return true
+		end
 	end
-
-	local ok, value = pcall(vim.api.nvim_get_option_value, "statusline", { win = win, scope = "local" })
-	return ok and value == EXPRESSION
+	return false
 end
 
----@param target_win integer
----@param source_win integer
----@return boolean inherited
+-- lualine overwrites window statuslines, so it sleeps while a Dockyard window is in the current tab.
+local function sync_lualine()
+	local lualine = package.loaded["lualine"]
+	local pause = current_tab_attached()
+	if not lualine or pause == lualine_paused then
+		return
+	end
+
+	lualine_paused = pause
+	-- hide resets laststatus, keep the user's.
+	local laststatus = vim.o.laststatus
+	lualine.hide({ place = { "statusline" }, unhide = not pause })
+	if pause then
+		vim.o.laststatus = laststatus
+		for win in pairs(windows) do
+			vim.api.nvim_set_option_value("statusline", EXPRESSION, { win = win, scope = "local" })
+		end
+	end
+end
+
+---Gives target_win the Dockyard statusline when source_win has it.
+---@param target_win integer|nil
+---@param source_win integer|nil
 function M.inherit(target_win, source_win)
-	if vim.o.laststatus ~= 3 or not valid_window(target_win) or not valid_window(source_win) then
-		return false
+	if vim.o.laststatus == 3 and windows[source_win] and target_win and vim.api.nvim_win_is_valid(target_win) then
+		M.attach(target_win)
 	end
-
-	local ok, value = pcall(vim.api.nvim_get_option_value, "statusline", { win = source_win, scope = "local" })
-	if not ok or value ~= EXPRESSION then
-		return false
-	end
-
-	local set_ok = pcall(vim.api.nvim_set_option_value, "statusline", value, { win = target_win, scope = "local" })
-	return set_ok
 end
 
 ---@param win integer
 function M.attach(win)
+	windows[win] = true
 	vim.api.nvim_set_option_value("statusline", EXPRESSION, { win = win, scope = "local" })
-end
-
-function M.clear_items()
-	items = {}
-	redraw()
+	sync_lualine()
 end
 
 ---@param new_items DockyardStatuslineSegment[]|nil
@@ -295,7 +299,7 @@ function M.notify(level, text, duration_ms)
 	notice.hl_group = hl_group
 	if level == "loading" then
 		start_loading(token, message)
-		notice.text = loading_spinner and loading_spinner:text(message) or message
+		notice.text = loading_spinner:text(message)
 		redraw()
 		return
 	end
@@ -314,20 +318,27 @@ end
 
 ---@return string
 function M.current()
-	return M.format(items, notice)
-end
-
-function M.clear_notice()
-	notice.token = notice.token + 1
-	stop_loading()
-	notice.text = ""
-	notice.hl_group = "DockyardFooterText"
-	redraw()
+	return format()
 end
 
 function M.reset()
 	items = {}
-	M.clear_notice()
+	clear_notice()
 end
+
+local group = vim.api.nvim_create_augroup("DockyardStatusline", { clear = true })
+
+vim.api.nvim_create_autocmd("TabEnter", {
+	group = group,
+	callback = sync_lualine,
+})
+
+vim.api.nvim_create_autocmd("WinClosed", {
+	group = group,
+	callback = function(event)
+		windows[tonumber(event.match)] = nil
+		vim.schedule(sync_lualine)
+	end,
+})
 
 return M

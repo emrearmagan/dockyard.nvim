@@ -10,10 +10,9 @@ local function center_text(text, width)
 	return string.rep(" ", left_pad) .. text, left_pad
 end
 
----@param mode "panel"|"full"
 ---@param width number
 ---@return { lines: string[], highlights: table[] }
-function M.render(mode, width)
+function M.render(width)
 	local inner = math.max(width - 2, 20)
 	local title = "    Dockyard  "
 	local line, start_col = center_text(title, inner)

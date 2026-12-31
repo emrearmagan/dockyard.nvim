@@ -30,7 +30,7 @@ function M.render(opts)
 	local current_display_pos = margin
 
 	for _, view in ipairs(views) do
-		local label = string.format(" %s  %s ", icons.view_icon(view), title_case(view))
+		local label = string.format(" %s %s ", icons.view_icon(view), title_case(view))
 		local is_active = view == current_view
 		local hl_group = is_active and "DockyardTabActive" or "DockyardTabInactive"
 

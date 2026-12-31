@@ -1,9 +1,6 @@
 ---FIX: Holy please cleanup this mess, but works for now :))
-local M = {}
-
+local details = require("dockyard.ui.panel.details")
 local panel_state = require("dockyard.ui.panel.state")
-local chips = require("dockyard.ui.panel.components.chips")
-local tabs = require("dockyard.ui.panel.components.tabs")
 local icons = require("dockyard.ui.icons")
 local highlights = require("dockyard.ui.highlights")
 local log_core = require("dockyard.core.stream.loglens.core")
@@ -12,73 +9,13 @@ local highlighter = require("dockyard.ui.loglens.highlight")
 local chart = require("dockyard.ui.components.chart")
 local stats_stream = require("dockyard.core.stream.stats.stream")
 local top_stream = require("dockyard.core.stream.top.stream")
-local docker = require("dockyard.core.docker")
-
-local TABS = {
-	{ key = "logs", label = "Logs" },
-	{ key = "stats", label = "Stats" },
-	{ key = "env", label = "Env" },
-	{ key = "config", label = "Configuration" },
-	{ key = "top", label = "Top" },
-}
 
 local state = {
-	current_tab = nil,
 	stream_instance = nil,
 	stats_instance = nil,
 	stats_container_id = nil,
 	top_instance = nil,
-	inspect_id = nil,
-	inspect_data = nil,
-	inspect_loading = false,
 }
-
----@return string
-function M.get_tab()
-	if not state.current_tab then
-		state.current_tab = TABS[1].key
-	end
-	return state.current_tab
-end
-
-function M.set_tab(key)
-	state.current_tab = key
-end
-
-local function ensure_inspect(container_id)
-	if state.inspect_id == container_id then
-		return state.inspect_data
-	end
-
-	if state.inspect_loading then
-		return nil
-	end
-
-	state.inspect_id = container_id
-	state.inspect_data = nil
-	state.inspect_loading = true
-
-	local requested_id = container_id
-	docker.inspect("container", container_id, function(result)
-		if state.inspect_id ~= requested_id then
-			return
-		end
-		state.inspect_loading = false
-		if result.ok and result.data then
-			state.inspect_data = result.data
-			if state.current_tab == "env" or state.current_tab == "config" then
-				local panel = require("dockyard.ui.panel")
-				panel.render()
-			end
-		end
-	end)
-
-	return nil
-end
-
-function M.tabs()
-	return TABS
-end
 
 -- Log stream
 
@@ -103,10 +40,7 @@ local function ensure_log_stream(container)
 	state.stream_instance = log_core.create({
 		max_lines = 100,
 		on_entries = function(_)
-			if state.current_tab == "logs" then
-				local panel = require("dockyard.ui.panel")
-				panel.render()
-			end
+			require("dockyard.ui.panel").render()
 		end,
 	})
 
@@ -138,10 +72,7 @@ local function ensure_top_stream(container_id)
 
 	state.top_instance = top_stream.create({
 		on_update = function()
-			if state.current_tab == "top" then
-				local panel = require("dockyard.ui.panel")
-				panel.render()
-			end
+			require("dockyard.ui.panel").render()
 		end,
 	})
 
@@ -168,10 +99,7 @@ local function ensure_stats_stream(container_id)
 	state.stats_instance = stats_stream.create({
 		max_history = 300,
 		on_update = function()
-			if state.current_tab == "stats" then
-				local panel = require("dockyard.ui.panel")
-				panel.render()
-			end
+			require("dockyard.ui.panel").render()
 		end,
 	})
 
@@ -284,52 +212,6 @@ end
 
 -- Stats tab rendering
 
----@param lines string[]
----@param spans table[]
----@param title string
----@param rows table[]
----@param margin number
-local function append_detail_section(lines, spans, title, rows, margin)
-	local pad = string.rep(" ", margin)
-
-	table.insert(lines, pad .. title)
-	table.insert(spans, {
-		line = #lines - 1,
-		start_col = margin,
-		end_col = margin + #title,
-		hl_group = "DockyardColumnHeader",
-	})
-
-	for _, row in ipairs(rows) do
-		local label = row[1]
-		local value = tostring(row[2] or "-")
-		local value_hl = row[3]
-
-		local label_pad = pad .. "  "
-		local label_str = label_pad .. label
-		local gap = math.max(16 - #label, 2)
-		local line = label_str .. string.rep(" ", gap) .. value
-		table.insert(lines, line)
-
-		table.insert(spans, {
-			line = #lines - 1,
-			start_col = #label_pad,
-			end_col = #label_pad + #label,
-			hl_group = "DockyardMuted",
-		})
-
-		if value_hl then
-			local val_start = #label_str + gap
-			table.insert(spans, {
-				line = #lines - 1,
-				start_col = val_start,
-				end_col = val_start + #value,
-				hl_group = value_hl,
-			})
-		end
-	end
-end
-
 ---@param width number
 ---@return string[] lines, table[] spans
 local function render_stats(width)
@@ -404,32 +286,32 @@ local function render_stats(width)
 	table.insert(lines, "")
 
 	-- Detail sections
-	append_detail_section(lines, spans, "CPU Stats", {
+	details.section(lines, spans, "CPU Stats", {
 		{ "Current", latest.cpu_perc or "-", "DockyardPorts" },
 		{ "Average", string.format("%.2f%%", inst:cpu_avg()), "DockyardPorts" },
 		{ "Peak", string.format("%.2f%%", inst:cpu_peak()), "DockyardPorts" },
-	}, 1)
+	})
 
 	table.insert(lines, "")
 
-	append_detail_section(lines, spans, "Memory Stats", {
+	details.section(lines, spans, "Memory Stats", {
 		{ "Usage", latest.mem_usage or "-", "DockyardPorts" },
 		{ "Percentage", latest.mem_perc or "-", "DockyardPorts" },
 		{ "Peak", string.format("%.2f%%", inst:mem_peak()), "DockyardPorts" },
-	}, 1)
+	})
 
 	table.insert(lines, "")
 
-	append_detail_section(lines, spans, "I/O Stats", {
+	details.section(lines, spans, "I/O Stats", {
 		{ "Network", latest.net_io or "-", "DockyardName" },
 		{ "Block", latest.block_io or "-", "DockyardName" },
-	}, 1)
+	})
 
 	table.insert(lines, "")
 
-	append_detail_section(lines, spans, "Processes", {
+	details.section(lines, spans, "Processes", {
 		{ "PIDs", latest.pids or "-", "DockyardImage" },
-	}, 1)
+	})
 
 	return lines, spans
 end
@@ -468,109 +350,55 @@ local function render_top(width)
 	return tbl_lines, tbl_spans
 end
 
--- Env tab rendering
-
----@param width number
----@return string[] lines, table[] spans
-local function render_env(width)
-	local node = panel_state.current_node
-	if not node or not node.item then
-		return { "", "  No container selected" }, {}
-	end
-
-	local data = ensure_inspect(node.item.id)
-	if not data then
-		local lines = { "", "  Loading..." }
-		return lines, { { line = 1, start_col = 2, end_col = #lines[2], hl_group = "DockyardMuted" } }
-	end
-
-	local env_array = (data.Config and data.Config.Env) or {}
-	if #env_array == 0 then
-		local lines = { "", "  No environment variables" }
-		return lines, { { line = 1, start_col = 2, end_col = #lines[2], hl_group = "DockyardMuted" } }
-	end
-
-	local rows = {}
-	for _, entry in ipairs(env_array) do
-		local key, value = entry:match("^([^=]+)=(.*)")
-		if key then
-			table.insert(rows, { key = key, value = value })
-		end
-	end
-
-	local tbl_lines, _, tbl_spans = table_renderer.render({
-		columns = {
-			{ key = "key", name = "Key", max_width = 40 },
-			{ key = "value", name = "Value" },
-		},
-		rows = rows,
-		width = width,
-		margin = 1,
-		fill = false,
-	})
-
-	return tbl_lines, tbl_spans
-end
-
 -- Config tab rendering
 
----@param width number
+---@param data table
 ---@return string[] lines, table[] spans
-local function render_config(width)
-	local node = panel_state.current_node
-	if not node or not node.item then
-		return { "", "  No container selected" }, {}
-	end
-
-	local data = ensure_inspect(node.item.id)
-	if not data then
-		local lines = { "", "  Loading..." }
-		return lines, { { line = 1, start_col = 2, end_col = #lines[2], hl_group = "DockyardMuted" } }
-	end
-
+local function render_config(data)
 	local lines = {}
 	local spans = {}
 	local cfg = data.Config or {}
 	local hc = data.HostConfig or {}
-	local state = data.State or {}
+	local container_state = data.State or {}
 	local net_settings = data.NetworkSettings or {}
 
 	-- General
 	local cmd = type(cfg.Cmd) == "table" and table.concat(cfg.Cmd, " ") or tostring(cfg.Cmd or "-")
 	local entrypoint = type(cfg.Entrypoint) == "table" and table.concat(cfg.Entrypoint, " ")
 		or tostring(cfg.Entrypoint or "")
-	append_detail_section(lines, spans, "General", {
+	details.section(lines, spans, "General", {
 		{ "Image", cfg.Image or "-" },
 		{ "Cmd", cmd ~= "" and cmd or "-" },
 		{ "Entrypoint", entrypoint ~= "" and entrypoint or "-" },
 		{ "Working Dir", (cfg.WorkingDir ~= "") and cfg.WorkingDir or "-" },
 		{ "User", (cfg.User and cfg.User ~= "") and cfg.User or "root" },
-	}, 1)
+	})
 
 	-- State
 	table.insert(lines, "")
-	local started = type(state.StartedAt) == "string" and state.StartedAt:sub(1, 19):gsub("T", " ") or "-"
-	local health = state.Health and state.Health.Status or "-"
+	local started = type(container_state.StartedAt) == "string" and container_state.StartedAt:sub(1, 19):gsub("T", " ")
+		or "-"
+	local health = container_state.Health and container_state.Health.Status or "-"
 	local state_rows = {
 		{ "Started", started },
-		{ "Exit Code", tostring(state.ExitCode or 0) },
+		{ "Exit Code", tostring(container_state.ExitCode or 0) },
 		{ "Health", health },
 	}
-	if state.RestartCount and state.RestartCount > 0 then
-		table.insert(state_rows, { "Restarts", tostring(state.RestartCount) })
+	if container_state.RestartCount and container_state.RestartCount > 0 then
+		table.insert(state_rows, { "Restarts", tostring(container_state.RestartCount) })
 	end
-	append_detail_section(lines, spans, "State", state_rows, 1)
+	details.section(lines, spans, "State", state_rows)
 
 	-- Runtime
 	table.insert(lines, "")
 	local memory = (hc.Memory and hc.Memory > 0) and string.format("%.0f MB", hc.Memory / 1024 / 1024) or "unlimited"
 	local cpu = (hc.CpuShares and hc.CpuShares > 0) and tostring(hc.CpuShares) or "default"
 	local restart = (hc.RestartPolicy and hc.RestartPolicy.Name ~= "") and hc.RestartPolicy.Name or "no"
-	append_detail_section(lines, spans, "Runtime", {
+	details.section(lines, spans, "Runtime", {
 		{ "Restart Policy", restart },
 		{ "Memory", memory },
 		{ "CPU Shares", cpu },
-	}, 1)
+	})
 
 	-- Network
 	table.insert(lines, "")
@@ -590,7 +418,7 @@ local function render_config(width)
 			table.insert(net_rows, { port, table.concat(parts, ", ") })
 		end
 	end
-	append_detail_section(lines, spans, "Network", net_rows, 1)
+	details.section(lines, spans, "Network", net_rows)
 
 	-- Mounts
 	local mounts = data.Mounts or {}
@@ -602,7 +430,7 @@ local function render_config(width)
 			local dst = mount.Destination or ""
 			table.insert(mount_rows, { dst, src })
 		end
-		append_detail_section(lines, spans, "Mounts", mount_rows, 1)
+		details.section(lines, spans, "Mounts", mount_rows)
 	end
 
 	-- Labels
@@ -616,43 +444,16 @@ local function render_config(width)
 		table.sort(label_rows, function(a, b)
 			return a[1] < b[1]
 		end)
-		append_detail_section(lines, spans, "Labels", label_rows, 1)
+		details.section(lines, spans, "Labels", label_rows)
 	end
 
 	return lines, spans
 end
 
--- Main render
-
----@param width number
----@param height number|nil
----@return string[] lines, table[] spans
-function M.render(width, height)
-	local node = panel_state.current_node
-	if not node or node.kind ~= "container" then
-		return {}, {}
-	end
-
-	local active_tab = M.get_tab()
-
-	-- Stop streams that aren't needed for the current tab
-	if active_tab ~= "logs" and state.stream_instance then
-		stop_log_stream()
-	end
-	if active_tab ~= "stats" and state.stats_instance then
-		stop_stats_stream()
-	end
-	if active_tab ~= "top" and state.top_instance then
-		stop_top_stream()
-	end
-
-	local lines = {}
-	local spans = {}
-
-	-- Chips
-	local item = node and node.item
-	if item then
-		local chip_items = {
+---@type DockyardPanelController
+return {
+	chips = function(item)
+		local items = {
 			{
 				text = string.format("%s %s", icons.container_icon(item.status), (item.status or "unknown"):upper()),
 				hl_group = highlights.status_hl(item.status),
@@ -663,68 +464,18 @@ function M.render(width, height)
 			},
 		}
 		if item.ports and item.ports ~= "" then
-			table.insert(chip_items, {
+			table.insert(items, {
 				text = string.format("%s %s", icons.view_icon("networks"), item.ports),
 				hl_group = "DockyardPorts",
 			})
 		end
-
-		local chip_line, chip_spans = chips.render(chip_items, width, 1)
-		if chip_line ~= "" then
-			table.insert(lines, chip_line)
-			for _, s in ipairs(chip_spans) do
-				s.line = #lines - 1
-				table.insert(spans, s)
-			end
-		end
-	end
-
-	table.insert(lines, "")
-
-	-- Tabs
-	local tab_lines, tab_spans = tabs.render(TABS, active_tab, width, 1)
-	local tab_start = #lines
-	for _, l in ipairs(tab_lines) do
-		table.insert(lines, l)
-	end
-	for _, s in ipairs(tab_spans) do
-		s.line = s.line + tab_start
-		table.insert(spans, s)
-	end
-
-	-- Tab content
-	local content_lines, content_spans = {}, {}
-	if active_tab == "logs" then
-		content_lines, content_spans = render_logs(width, height)
-	elseif active_tab == "stats" then
-		content_lines, content_spans = render_stats(width)
-	elseif active_tab == "top" then
-		content_lines, content_spans = render_top(width)
-	elseif active_tab == "env" then
-		content_lines, content_spans = render_env(width)
-	elseif active_tab == "config" then
-		content_lines, content_spans = render_config(width)
-	end
-
-	local body_start = #lines
-	for _, l in ipairs(content_lines) do
-		table.insert(lines, l)
-	end
-	for _, s in ipairs(content_spans) do
-		s.line = s.line + body_start
-		table.insert(spans, s)
-	end
-
-	return lines, spans
-end
-
-function M.on_close()
-	stop_log_stream()
-	stop_stats_stream()
-	stop_top_stream()
-	state.inspect_id = nil
-	state.inspect_data = nil
-	state.inspect_loading = false
-end
-
-return M
+		return items
+	end,
+	tabs = {
+		{ key = "logs", label = "Logs", render = render_logs, stop = stop_log_stream },
+		{ key = "stats", label = "Stats", render = render_stats, stop = stop_stats_stream },
+		{ key = "env", label = "Env", inspect = details.env },
+		{ key = "config", label = "Configuration", inspect = render_config },
+		{ key = "top", label = "Top", render = render_top, stop = stop_top_stream },
+	},
+}

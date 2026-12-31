@@ -85,7 +85,9 @@ function M.start(container, source, tail, on_chunk, on_exit)
 
 	return {
 		stop = function()
-			if untrack then untrack() end
+			if untrack then
+				untrack()
+			end
 			pcall(vim.fn.jobstop, job_id)
 			if inner_pid then
 				vim.fn.jobstart({ "docker", "exec", container.id, "kill", "-9", tostring(inner_pid) })

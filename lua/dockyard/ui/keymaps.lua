@@ -8,7 +8,7 @@ local GROUP = "General"
 local INDEX = 10
 
 ---@param buf number
----@param handlers { close: fun(), refresh: fun(), next_view: fun(), prev_view: fun(), open_help?: fun() }
+---@param handlers { close: fun(), refresh: fun(), next_view: fun(), prev_view: fun() }
 function M.register_global(buf, handlers)
 	local items = {
 		{
@@ -70,11 +70,7 @@ function M.register_global(buf, handlers)
 		resolver.item("ui.help", {
 			desc = "Toggle this help popup",
 			callback = function()
-				if handlers.open_help then
-					handlers.open_help()
-				else
-					help.toggle({ buffer = buf })
-				end
+				help.toggle({ buffer = buf })
 			end,
 			index = 99,
 		})
