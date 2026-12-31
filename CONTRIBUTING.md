@@ -16,13 +16,19 @@ Thanks for contributing to dockyard.nvim.
 - Keep comments focused on non-obvious reasoning.
 - Update documentation when changing user-facing behavior.
 
-## Checks
+## Testing
 
-Install [StyLua](https://github.com/JohnnyMorganz/StyLua) and [Selene](https://github.com/Kampfkarren/selene), then run from the repository root:
+- Test meaningful behavior, non-trivial logic, and regressions.
+- Avoid redundant tests, excessive mocking, and tests that merely verify implementation details.
+- Extend existing tests where possible instead of duplicating coverage.
+
+Install Neovim, [LuaRocks](https://luarocks.org) with Lua 5.1 or LuaJIT, [StyLua](https://github.com/JohnnyMorganz/StyLua), and [Selene](https://github.com/Kampfkarren/selene), then run from the repository root:
 
 ```bash
 make check
 ```
+
+`make test` runs the specs inside Neovim with [Busted](https://github.com/lunarmodules/busted) and [nlua](https://github.com/mfussenegger/nlua). On the first run, LuaRocks installs both into `~/.luarocks`.
 
 CI uses these Make targets too. Run `make format` to fix formatting.
 
