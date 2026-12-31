@@ -86,9 +86,13 @@ function M.create(opts)
 
 	---@return number
 	function instance:cpu_avg()
-		if #self.history == 0 then return 0 end
+		if #self.history == 0 then
+			return 0
+		end
 		local sum = 0
-		for _, h in ipairs(self.history) do sum = sum + h.cpu end
+		for _, h in ipairs(self.history) do
+			sum = sum + h.cpu
+		end
 		return sum / #self.history
 	end
 
@@ -96,7 +100,9 @@ function M.create(opts)
 	function instance:cpu_peak()
 		local peak = 0
 		for _, h in ipairs(self.history) do
-			if h.cpu > peak then peak = h.cpu end
+			if h.cpu > peak then
+				peak = h.cpu
+			end
 		end
 		return peak
 	end
@@ -105,7 +111,9 @@ function M.create(opts)
 	function instance:mem_peak()
 		local peak = 0
 		for _, h in ipairs(self.history) do
-			if h.mem > peak then peak = h.mem end
+			if h.mem > peak then
+				peak = h.mem
+			end
 		end
 		return peak
 	end

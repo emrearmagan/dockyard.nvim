@@ -253,7 +253,7 @@ function M.render()
 	local image = data_state.images.get_items()
 	local container = data_state.containers.get_items()
 
-	ui_utils.append_block(lines, spans, header.render(ui_state.mode, width))
+	ui_utils.append_block(lines, spans, header.render(width))
 
 	local views = config.options.display.views or { "containers", "images", "networks" }
 	ui_utils.append_block(

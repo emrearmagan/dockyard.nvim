@@ -98,7 +98,7 @@ local function append_detail_section(lines, spans, title, rows, margin)
 	end
 end
 
-local function render_config(data, width)
+local function render_config(data)
 	local lines = {}
 	local spans = {}
 
@@ -183,7 +183,7 @@ function M.render(width)
 			{ text = string.format("Driver: %s", item.driver or "-"), hl_group = "DockyardImage" },
 			{ text = string.format("Scope: %s", item.scope or "-"), hl_group = "DockyardPorts" },
 		}
-		local chip_line, chip_spans = chips.render(chip_items, width, 1)
+		local chip_line, chip_spans = chips.render(chip_items, 1)
 		if chip_line ~= "" then
 			table.insert(lines, chip_line)
 			for _, s in ipairs(chip_spans) do
@@ -214,7 +214,7 @@ function M.render(width)
 			content_lines = { "", "  Loading..." }
 			content_spans = { { line = 1, start_col = 2, end_col = #content_lines[2], hl_group = "DockyardMuted" } }
 		elseif active_tab == "config" then
-			content_lines, content_spans = render_config(data, width)
+			content_lines, content_spans = render_config(data)
 		end
 	end
 

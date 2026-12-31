@@ -16,35 +16,27 @@ function M.normalize_rules(rules)
 	end
 
 	for _, rule in ipairs(rules) do
-		if type(rule) ~= "table" then
-			goto continue
-		end
+		local pattern = type(rule) == "table" and rule.pattern or nil
+		if type(pattern) == "string" and pattern ~= "" then
+			local group = rule.group
+			local color = rule.color
 
-		local pattern = rule.pattern
-		local group = rule.group
-		local color = rule.color
+			local out = { pattern = pattern }
+			if type(group) == "string" and group ~= "" then
+				out.group = group
+			end
 
-		if type(pattern) ~= "string" or pattern == "" then
-			goto continue
-		end
+			if type(color) == "string" and color ~= "" then
+				local lowered = color:lower()
+				if is_hex_color(lowered) then
+					out.color = lowered
+				end
+			end
 
-		local out = { pattern = pattern }
-		if type(group) == "string" and group ~= "" then
-			out.group = group
-		end
-
-		if type(color) == "string" and color ~= "" then
-			local lowered = color:lower()
-			if is_hex_color(lowered) then
-				out.color = lowered
+			if out.group ~= nil or out.color ~= nil then
+				table.insert(normalized, out)
 			end
 		end
-
-		if out.group ~= nil or out.color ~= nil then
-			table.insert(normalized, out)
-		end
-
-		::continue::
 	end
 
 	return normalized

@@ -514,9 +514,8 @@ end
 
 -- Config tab rendering
 
----@param width number
 ---@return string[] lines, table[] spans
-local function render_config(width)
+local function render_config()
 	local node = panel_state.current_node
 	if not node or not node.item then
 		return { "", "  No container selected" }, {}
@@ -532,7 +531,7 @@ local function render_config(width)
 	local spans = {}
 	local cfg = data.Config or {}
 	local hc = data.HostConfig or {}
-	local state = data.State or {}
+	local container_state = data.State or {}
 	local net_settings = data.NetworkSettings or {}
 
 	-- General
@@ -549,15 +548,16 @@ local function render_config(width)
 
 	-- State
 	table.insert(lines, "")
-	local started = type(state.StartedAt) == "string" and state.StartedAt:sub(1, 19):gsub("T", " ") or "-"
-	local health = state.Health and state.Health.Status or "-"
+	local started = type(container_state.StartedAt) == "string" and container_state.StartedAt:sub(1, 19):gsub("T", " ")
+		or "-"
+	local health = container_state.Health and container_state.Health.Status or "-"
 	local state_rows = {
 		{ "Started", started },
-		{ "Exit Code", tostring(state.ExitCode or 0) },
+		{ "Exit Code", tostring(container_state.ExitCode or 0) },
 		{ "Health", health },
 	}
-	if state.RestartCount and state.RestartCount > 0 then
-		table.insert(state_rows, { "Restarts", tostring(state.RestartCount) })
+	if container_state.RestartCount and container_state.RestartCount > 0 then
+		table.insert(state_rows, { "Restarts", tostring(container_state.RestartCount) })
 	end
 	append_detail_section(lines, spans, "State", state_rows, 1)
 
@@ -669,7 +669,7 @@ function M.render(width, height)
 			})
 		end
 
-		local chip_line, chip_spans = chips.render(chip_items, width, 1)
+		local chip_line, chip_spans = chips.render(chip_items, 1)
 		if chip_line ~= "" then
 			table.insert(lines, chip_line)
 			for _, s in ipairs(chip_spans) do
@@ -703,7 +703,7 @@ function M.render(width, height)
 	elseif active_tab == "env" then
 		content_lines, content_spans = render_env(width)
 	elseif active_tab == "config" then
-		content_lines, content_spans = render_config(width)
+		content_lines, content_spans = render_config()
 	end
 
 	local body_start = #lines

@@ -66,12 +66,16 @@ function M.create(opts)
 			return
 		end
 
-		self.timer:start(0, self.interval_ms, vim.schedule_wrap(function()
-			self.frame_index = (self.frame_index % #FRAMES) + 1
-			if type(self.on_tick) == "function" then
-				self.on_tick(self:current_frame())
-			end
-		end))
+		self.timer:start(
+			0,
+			self.interval_ms,
+			vim.schedule_wrap(function()
+				self.frame_index = (self.frame_index % #FRAMES) + 1
+				if type(self.on_tick) == "function" then
+					self.on_tick(self:current_frame())
+				end
+			end)
+		)
 	end
 
 	function instance:stop()

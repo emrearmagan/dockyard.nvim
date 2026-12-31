@@ -310,7 +310,7 @@ function M.render()
 	local width = current_width()
 	local items = state.containers.get_items()
 
-	ui_utils.append_block(lines, spans, header.render(ui_state.mode, width))
+	ui_utils.append_block(lines, spans, header.render(width))
 
 	local views = config.options.display.views or { "containers", "images", "networks" }
 	ui_utils.append_block(
