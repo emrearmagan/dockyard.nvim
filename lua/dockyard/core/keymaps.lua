@@ -34,7 +34,6 @@ local M = {}
 ---@class DockyardLogsKeymaps
 ---@field close? DockyardKeymapValue
 ---@field toggle_follow? DockyardKeymapValue
----@field toggle_raw? DockyardKeymapValue
 ---@field filter? DockyardKeymapValue
 ---@field clear_filter? DockyardKeymapValue
 ---@field next_source? DockyardKeymapValue
@@ -210,7 +209,6 @@ local VOLUMES_IDS = {
 local LOGS_IDS = {
 	"logs.close",
 	"logs.toggle_follow",
-	"logs.toggle_raw",
 	"logs.filter",
 	"logs.clear_filter",
 	"logs.next_source",

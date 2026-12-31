@@ -30,10 +30,10 @@ local function cell(rec, column)
 	local value
 	if column == "time" then
 		value = rec.time and timestamp(rec.time)
-	elseif column == "raw" or column == "document" then
+	elseif column == "document" then
 		value = rec.raw
 	else
-		value = rec.fields[column]
+		value = record.value(rec, column)
 	end
 	if value == nil or value == vim.NIL then
 		return "-", true
@@ -45,7 +45,7 @@ end
 ---@param records table[]|nil Newest first, nil while loading
 ---@param query string
 ---@param width integer
----@param opts? { raw?: boolean, source?: fun(rec: table): string } raw shows the original lines, source adds a column
+---@param opts? { source?: fun(rec: table): string } Adds a source column
 ---@return string[] lines
 ---@return table[] spans
 ---@return table<integer, table> rows logs by line
@@ -56,7 +56,7 @@ function M.lines(records, query, width, opts)
 		return { "", text }, { { line = 1, start_col = 0, end_col = #text, hl_group = "DockyardMuted" } }, {}
 	end
 
-	local names = opts.raw and { "raw" } or record.columns(records)
+	local names = record.columns(records)
 	local columns = {}
 	for i, name in ipairs(names) do
 		columns[i] = { key = name, name = name:gsub("^%l", string.upper) }
@@ -80,7 +80,7 @@ function M.lines(records, query, width, opts)
 		width = width,
 		margin = 1,
 		fill = false,
-		cell_spans = not opts.raw and function(row, col, text)
+		cell_spans = function(row, col, text)
 			if row._missing[col.key] or col.key == "time" then
 				return { { from = 0, to = #text, group = "DockyardMuted" } }
 			end
@@ -90,7 +90,7 @@ function M.lines(records, query, width, opts)
 				s.group = s.group or highlights.color(s.color)
 			end
 			return out
-		end or nil,
+		end,
 	})
 	return lines, spans, line_map
 end

@@ -21,7 +21,6 @@ local TOP = 3
 ---@field name string
 ---@field query string
 ---@field follow boolean
----@field raw boolean
 ---@field sources table[] The container's lens sources
 ---@field tab integer The source shown, 0 for all of them
 ---@field lists table<integer, table[]> Records by source, missing while loading
@@ -31,7 +30,6 @@ local state = {
 	name = "",
 	query = "",
 	follow = true,
-	raw = false,
 	sources = {},
 	tab = 0,
 	lists = {},
@@ -66,9 +64,6 @@ local function header()
 	local right = {}
 	if state.query ~= "" then
 		right[#right + 1] = hl("DockyardMuted", "/ ") .. state.query:gsub("%%", "%%%%")
-	end
-	if state.raw then
-		right[#right + 1] = "Raw"
 	end
 	right[#right + 1] = state.follow and hl("DockyardRunning", "● Live") or hl("DockyardMuted", "● Paused")
 	right[#right + 1] = hl("DockyardMuted", "g? help") .. " "
@@ -114,7 +109,7 @@ local function draw()
 		return state.sources[source_of[rec]].name
 	end
 	local lines, spans, rows =
-		render.lines(records, state.query, vim.api.nvim_win_get_width(state.win), { raw = state.raw, source = source })
+		render.lines(records, state.query, vim.api.nvim_win_get_width(state.win), { source = source })
 	vim.bo[state.buf].modifiable = true
 	vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
 	vim.bo[state.buf].modifiable = false
@@ -190,15 +185,33 @@ local function cycle_source(step)
 	end
 end
 
+---@param rec table
+---@param raw boolean Shows the original line instead of the fields
+local function show_details(rec, raw)
+	popup = popup or require("dockyard.ui.popups.popup").create({ view = "log" })
+	local win, buf = popup.open({
+		title = {
+			{ " " },
+			{ "Fields", raw and "DockyardMuted" or "DockyardTitle" },
+			{ "  " },
+			{ "Raw", raw and "DockyardTitle" or "DockyardMuted" },
+			{ " " },
+		},
+		footer = " <Tab> switch   q close ",
+		view = "log",
+	})
+	vim.wo[win].wrap = raw
+	popup.set_content(raw and vim.split(rec.raw or "", "\n", { plain = true }) or render.details(rec), {})
+	vim.keymap.set("n", "<Tab>", function()
+		show_details(rec, not raw)
+	end, { buffer = buf, nowait = true, silent = true })
+end
+
 local function details()
 	local rec = state.rows[vim.api.nvim_win_get_cursor(state.win)[1]]
-	if not rec then
-		return
+	if rec then
+		show_details(rec, false)
 	end
-
-	popup = popup or require("dockyard.ui.popups.popup").create({ title = " Log ", view = "log" })
-	popup.open({ title = " Log ", footer = " q close ", view = "log" })
-	popup.set_content(render.details(rec), {})
 end
 
 ---@return table
@@ -244,14 +257,6 @@ local function open_window()
 			"Toggle follow mode",
 			function()
 				state.follow = not state.follow
-				draw()
-			end,
-		},
-		{
-			"logs.toggle_raw",
-			"Toggle raw output",
-			function()
-				state.raw = not state.raw
 				draw()
 			end,
 		},
@@ -337,7 +342,6 @@ function M.open(container)
 	state.name = stream.name(container)
 	state.query = ""
 	state.follow = true
-	state.raw = false
 	state.tab = 0
 	state.sources = stream.sources(state.name)
 	vim.api.nvim_set_current_win(state.win)

@@ -31,7 +31,7 @@
 --     -- A key, a list of keys, or false to turn it off. All of them are in M.options below.
 --     keymaps = {
 --       containers = { open_logs = "L" },
---       logs = { toggle_follow = "f", open_detail = { "<CR>", "K" } },
+--       logs = { toggle_follow = "F", open_detail = { "<CR>", "o" } },
 --     },
 --   })
 
@@ -92,13 +92,12 @@ M.options = {
 		},
 		logs = {
 			close = "q",
-			toggle_follow = "f",
-			toggle_raw = "r",
-			filter = "/",
-			clear_filter = "c",
+			toggle_follow = "F",
+			filter = "i",
+			clear_filter = "X",
 			next_source = "<Tab>",
 			prev_source = "<S-Tab>",
-			open_detail = { "<CR>", "K" },
+			open_detail = { "<CR>", "o" },
 			help = "g?",
 		},
 	},
