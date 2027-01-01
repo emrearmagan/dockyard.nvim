@@ -32,9 +32,6 @@ local notice = {
 ---@type SpinnerInstance|nil
 local loading_spinner
 
----@type string|nil
-local cached_version
-
 ---@type table<integer, true>
 local windows = {}
 local lualine_paused = false
@@ -126,28 +123,6 @@ local function help_segments()
 end
 
 ---@return string
-local function version()
-	if cached_version then
-		return cached_version
-	end
-
-	local source = debug.getinfo(1, "S").source
-	if type(source) ~= "string" or source:sub(1, 1) ~= "@" then
-		cached_version = "dev"
-		return cached_version
-	end
-
-	local directory = vim.fn.fnamemodify(source:sub(2), ":h")
-	local result = vim.fn.system({ "git", "-C", directory, "describe", "--tags", "--abbrev=0" })
-	if vim.v.shell_error == 0 and type(result) == "string" and vim.trim(result) ~= "" then
-		cached_version = vim.trim(result)
-	else
-		cached_version = "dev"
-	end
-	return cached_version
-end
-
----@return string
 local function format()
 	local left, right = {}, {}
 	local remaining = current_width()
@@ -163,7 +138,7 @@ local function format()
 	add(right, notice_segment)
 	remaining = remaining - segment_width(notice_segment)
 	local version_segment = {
-		text = string.format("dockyard (%s)", version()),
+		text = string.format("dockyard (%s)", require("dockyard.version")),
 		hl_group = "DockyardFooterText",
 	}
 	local help = help_segments()
