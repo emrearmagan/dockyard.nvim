@@ -15,7 +15,8 @@ end
 function M.sources(name)
 	local out = {}
 	for i, s in ipairs(config.options.logs.containers[name] or { {} }) do
-		out[i] = vim.tbl_extend("keep", s, { type = "docker", container = name, name = name })
+		out[i] = vim.tbl_extend("keep", s, { container = name, name = name })
+		out[i].type = "docker"
 	end
 	return out
 end
@@ -30,7 +31,7 @@ function M.watch(source, query, size, on_change)
 	local provider = providers.get(source.type)
 	local req = {
 		query = query,
-		language = provider.languages[1].name,
+		language = "kql",
 		filters = {},
 		range = {},
 		sort = "desc",

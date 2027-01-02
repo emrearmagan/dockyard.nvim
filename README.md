@@ -106,15 +106,16 @@ Read files inside a container, transform its logs or add colors under `logs`:
 require("dockyard").setup({
   logs = {
     -- Every container shows its docker logs. Give it sources for more, a tab each.
-    -- They're lens sources (:h lens-docker). Leave out `type` and `container`
-    -- to read this container's docker logs.
+    -- They're lens docker sources (:h lens-docker).
     containers = {
       api = {
-        { name = "stdout" },
+        { name = "stdout" }, -- this container's logs
+        { name = "db", container = "postgres" }, -- another container's logs
         {
           name = "app",
           path = "/var/log/app.json", -- a log file inside the container
           max_lines = 2000, -- default 5000
+          columns = { "time", "level", "user", "message" }, -- :h lens-views
           transform = { -- :h lens-transform
             function(rec)
               return rec.fields.level ~= "debug" and rec or nil

@@ -56,7 +56,7 @@ local function render_logs(width, height)
 	if records and height and height > 6 then
 		records = vim.list_slice(records, 1, height - 6)
 	end
-	local lines, spans = render.lines(records, "", width)
+	local lines, spans = render.lines(records, "", width, { columns = stream.sources(name)[1].columns })
 	return lines, spans
 end
 

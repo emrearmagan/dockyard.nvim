@@ -11,11 +11,11 @@
 --     end,
 --     logs = {
 --       -- Every container shows its docker logs. Give it sources for more, a tab each.
---       -- They're lens sources (:h lens-docker). Leave out `type` and `container`
---       -- to read this container's docker logs.
+--       -- They're lens docker sources (:h lens-docker).
 --       containers = {
 --         api = {
---           { name = "stdout" },
+--           { name = "stdout" }, -- this container's logs
+--           { name = "db", container = "postgres" }, -- another container's logs
 --           {
 --             name = "app",
 --             path = "/var/log/app.json", -- a log file inside the container
@@ -51,7 +51,7 @@
 --- @field width? number Sidebar width, in columns or as a share of the screen below 1
 
 --- @class DockyardLogsConfig
---- @field containers? table<string, LensSource[]> Sources by container name, a tab for each. `type` defaults to "docker" and `container` to the container
+--- @field containers? table<string, LensSource[]> Sources by container name, a tab for each. `container` defaults to the container, `columns` picks the columns
 --- @field highlights? LensHighlightRule[] Colors on top of the built-in ones
 
 --- @class DockyardConfig

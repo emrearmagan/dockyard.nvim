@@ -1,6 +1,9 @@
 -- Container logs, read and colored with lens.nvim.
 local help = require("dockyard.ui.popups.help")
 local icons = require("dockyard.ui.icons")
+local languages = require("lens.core.languages")
+local prompt = require("dockyard.ui.components.prompt")
+local query = require("lens.completion.query")
 local record = require("lens.core.logs.record")
 local render = require("dockyard.ui.logs.render")
 local resolver = require("dockyard.core.keymaps")
@@ -116,8 +119,12 @@ local function draw()
 	local source = source_of and function(rec)
 		return state.sources[source_of[rec]].name
 	end
-	local lines, spans, rows =
-		render.lines(records, state.query, vim.api.nvim_win_get_width(state.win), { source = source })
+	local lines, spans, rows = render.lines(
+		records,
+		state.query,
+		vim.api.nvim_win_get_width(state.win),
+		{ source = source, columns = state.sources[math.max(state.tab, 1)].columns }
+	)
 	vim.bo[state.buf].modifiable = true
 	vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
 	vim.bo[state.buf].modifiable = false
@@ -163,12 +170,17 @@ local function restart()
 end
 
 local function filter()
-	vim.ui.input({ prompt = "Filter logs (KQL): ", default = state.query }, function(input)
-		if input then
-			state.query = vim.trim(input)
+	prompt.open({
+		prompt = "KQL",
+		default = state.query,
+		complete = function(arglead, before)
+			return query.candidates({ language = languages.kql, records = shown() or {}, known = {} }, arglead, before)
+		end,
+		on_submit = function(text)
+			state.query = vim.trim(text)
 			restart()
-		end
-	end)
+		end,
+	})
 end
 
 local function clear_filter()
