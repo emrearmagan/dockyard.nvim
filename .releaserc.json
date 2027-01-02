@@ -25,6 +25,12 @@
       }
     ],
     [
+      "@semantic-release/exec",
+      {
+        "verifyReleaseCmd": "grep -qxF 'return \"${nextRelease.version}\"' lua/dockyard/version.lua || { echo 'lua/dockyard/version.lua does not say ${nextRelease.version}'; exit 1; }"
+      }
+    ],
+    [
       "@semantic-release/release-notes-generator",
       {
         "preset": "conventionalcommits",

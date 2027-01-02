@@ -5,41 +5,11 @@ local M = {}
 ---@class DockyardFileEntry
 ---@field name string
 ---@field type "file"|"directory"|"link"
----@field kind string  Raw single-char type: f|d|l|o (other = device/socket/fifo)
+---@field kind "f"|"d"|"l"|"o"
 ---@field size integer
 ---@field mtime string|nil
----@field target string|nil  -- for symlinks
+---@field target string|nil
 
-local function split_lines(s)
-	if not s or s == "" then
-		return {}
-	end
-	local lines = {}
-	for line in (s .. "\n"):gmatch("(.-)\n") do
-		table.insert(lines, line)
-	end
-	if #lines > 0 and lines[#lines] == "" then
-		table.remove(lines)
-	end
-	return lines
-end
-
----@param container string
----@param argv string[]
----@param cb fun(res: { ok: boolean, stdout: string[], error?: string })
-local function exec(container, argv, cb)
-	local args = { "exec", container }
-	vim.list_extend(args, argv)
-	docker.run(args, function(res)
-		cb({
-			ok = res.ok,
-			stdout = res.ok and split_lines(res.data) or {},
-			error = res.error,
-		})
-	end)
-end
-
--- kind: f (file) | d (dir) | l (link) | o (other: char/block/socket/fifo)
 local LIST_SCRIPT = [[
 cd "$1" 2>/dev/null || exit 0
 for f in .[!.]* ..?* *; do
@@ -60,6 +30,29 @@ for f in .[!.]* ..?* *; do
 done
 ]]
 
+---@param s string|nil
+---@return string[]
+local function split_lines(s)
+	local lines = vim.split(s or "", "\n", { plain = true })
+	if lines[#lines] == "" then
+		table.remove(lines)
+	end
+	return lines
+end
+
+---@param container string
+---@param argv string[]
+---@param cb fun(res: { ok: boolean, stdout: string[], error?: string })
+local function exec(container, argv, cb)
+	docker.run(vim.list_extend({ "exec", container }, argv), function(res)
+		cb({
+			ok = res.ok,
+			stdout = res.ok and split_lines(res.data) or {},
+			error = res.error,
+		})
+	end)
+end
+
 ---@param container string
 ---@param path string
 ---@param cb fun(res: { ok: boolean, entries?: DockyardFileEntry[], error?: string })
@@ -69,9 +62,9 @@ function M.list(container, path, cb)
 			return cb({ ok = false, error = res.error })
 		end
 		local entries = {}
-		for line in (res.data or ""):gmatch("[^\n]+") do
+		for line in res.data:gmatch("[^\n]+") do
 			local kind, size, mtime, target, name = line:match("^([fdlo])|([^|]*)|([^|]*)|([^|]*)|(.+)$")
-			if kind and name then
+			if kind then
 				table.insert(entries, {
 					name = name,
 					kind = kind,
@@ -107,7 +100,7 @@ function M.write(container, path, lines, cb)
 	local tmp = vim.fn.tempname()
 	local fh, ferr = io.open(tmp, "wb")
 	if not fh then
-		return cb({ ok = false, error = ferr or "could not open tempfile" })
+		return cb({ ok = false, error = ferr })
 	end
 	fh:write(table.concat(lines, "\n"))
 	if #lines > 0 then
@@ -117,30 +110,20 @@ function M.write(container, path, lines, cb)
 
 	docker.run({ "cp", tmp, container .. ":" .. path }, function(res)
 		os.remove(tmp)
-		if res.ok then
-			cb({ ok = true })
-		else
-			cb({ ok = false, error = res.error or "docker cp failed" })
-		end
+		cb({ ok = res.ok, error = res.error })
 	end)
 end
 
 function M.mkdir(container, path, cb)
-	exec(container, { "mkdir", "-p", "--", path }, function(res)
-		cb({ ok = res.ok, error = (not res.ok) and res.error or nil })
-	end)
+	exec(container, { "mkdir", "-p", "--", path }, cb)
 end
 
 function M.rm(container, path, cb)
-	exec(container, { "rm", "-rf", "--", path }, function(res)
-		cb({ ok = res.ok, error = (not res.ok) and res.error or nil })
-	end)
+	exec(container, { "rm", "-rf", "--", path }, cb)
 end
 
 function M.mv(container, src, dst, cb)
-	exec(container, { "mv", "--", src, dst }, function(res)
-		cb({ ok = res.ok, error = (not res.ok) and res.error or nil })
-	end)
+	exec(container, { "mv", "--", src, dst }, cb)
 end
 
 ---@param cb fun(res: { ok: boolean, paths?: string[], error?: string })
@@ -153,13 +136,11 @@ function M.find(container, path, pattern, cb)
 	end)
 end
 
----@param path string
+---@param path string|nil
+---@return string
 function M.normalize(path)
 	if path == nil or path == "" then
 		return "/"
-	end
-	if path:sub(1, 1) ~= "/" then
-		path = "/" .. path
 	end
 	local parts = {}
 	for part in path:gmatch("[^/]+") do
@@ -169,13 +150,11 @@ function M.normalize(path)
 			table.insert(parts, part)
 		end
 	end
-	if #parts == 0 then
-		return "/"
-	end
 	return "/" .. table.concat(parts, "/")
 end
 
----@return string parent
+---@param path string
+---@return string
 function M.dirname(path)
 	path = M.normalize(path)
 	if path == "/" then

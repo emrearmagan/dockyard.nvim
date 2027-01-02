@@ -1,6 +1,6 @@
-local M = {}
-
 local statusline = require("dockyard.ui.statusline")
+
+local M = {}
 
 local popup_seq = 0
 
@@ -16,33 +16,19 @@ local function clamp_span(line, span)
 	return start_col, end_col
 end
 
-local function popup_layout()
-	local w = vim.o.columns
-	local h = vim.o.lines
-	local ww = math.max(math.floor(w * 0.62), 72)
-	local wh = math.max(math.floor(h * 0.8), 20)
-	local row = math.floor((h - wh) / 2)
-	local col = math.floor((w - ww) / 2)
-	return ww, wh, row, col
-end
-
 function M.create(opts)
 	opts = opts or {}
 	popup_seq = popup_seq + 1
 
 	local state = {
-		id = popup_seq,
 		title = opts.title or " Popup ",
 		footer = opts.footer,
-		view = opts.view or "default",
 		buf = nil,
 		win = nil,
-		ns = vim.api.nvim_create_namespace("dockyard.popup." .. tostring(popup_seq)),
+		ns = vim.api.nvim_create_namespace("dockyard.popup." .. popup_seq),
 		on_resize = opts.on_resize,
 		on_close = opts.on_close,
 	}
-
-	local resize_group = vim.api.nvim_create_augroup("DockyardPopupResize" .. tostring(state.id), { clear = true })
 
 	local function is_open()
 		return state.win ~= nil and vim.api.nvim_win_is_valid(state.win)
@@ -53,27 +39,42 @@ function M.create(opts)
 			return state.buf
 		end
 
-		state.buf = vim.api.nvim_create_buf(false, true)
-		vim.api.nvim_set_option_value("buftype", "nofile", { buf = state.buf })
-		vim.api.nvim_set_option_value("bufhidden", "wipe", { buf = state.buf })
-		vim.api.nvim_set_option_value("swapfile", false, { buf = state.buf })
-		vim.api.nvim_set_option_value("modifiable", false, { buf = state.buf })
-		vim.api.nvim_set_option_value("filetype", "dockyard_popup", { buf = state.buf })
-		vim.b[state.buf].dockyard_popup_view = state.view
+		local buf = vim.api.nvim_create_buf(false, true)
+		vim.api.nvim_set_option_value("bufhidden", "wipe", { buf = buf })
+		vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
+		vim.api.nvim_set_option_value("filetype", "dockyard_popup", { buf = buf })
 
 		vim.api.nvim_create_autocmd("BufWipeout", {
-			buffer = state.buf,
+			buffer = buf,
 			once = true,
 			callback = function()
 				state.buf = nil
 				state.win = nil
-				if type(state.on_close) == "function" then
+				if state.on_close then
 					state.on_close()
 				end
 			end,
 		})
 
-		return state.buf
+		state.buf = buf
+		return buf
+	end
+
+	local function win_config()
+		local width = math.max(math.floor(vim.o.columns * 0.62), 72)
+		local height = math.max(math.floor(vim.o.lines * 0.8), 20)
+		return {
+			relative = "editor",
+			width = width,
+			height = height,
+			row = math.floor((vim.o.lines - height) / 2),
+			col = math.floor((vim.o.columns - width) / 2),
+			title = state.title,
+			title_pos = "center",
+			footer = state.footer,
+			footer_pos = state.footer and "center" or nil,
+			zindex = 250,
+		}
 	end
 
 	local function apply_win_style(win)
@@ -86,32 +87,18 @@ function M.create(opts)
 		if not is_open() then
 			return
 		end
-		local ww, wh, row, col = popup_layout()
-		vim.api.nvim_win_set_config(state.win, {
-			relative = "editor",
-			width = ww,
-			height = wh,
-			row = row,
-			col = col,
-			title = state.title,
-			title_pos = "center",
-			footer = state.footer,
-			footer_pos = "center",
-			zindex = 250,
-		})
-		if type(state.on_resize) == "function" then
+		vim.api.nvim_win_set_config(state.win, win_config())
+		if state.on_resize then
 			state.on_resize(state.win, state.buf)
 		end
 	end
 
+	-- on_close runs from BufWipeout, so closing with :q counts too.
 	local function close()
 		if is_open() then
 			vim.api.nvim_win_close(state.win, true)
 		end
 		state.win = nil
-		if type(state.on_close) == "function" then
-			state.on_close()
-		end
 	end
 
 	local function open(open_opts)
@@ -123,43 +110,14 @@ function M.create(opts)
 		if open_opts.footer ~= nil then
 			state.footer = open_opts.footer
 		end
-		if open_opts.view ~= nil then
-			state.view = open_opts.view
-		end
 
 		local buf = ensure_buf()
-		vim.b[buf].dockyard_popup_view = state.view
-		local ww, wh, row, col = popup_layout()
-
 		if is_open() then
-			vim.api.nvim_win_set_config(state.win, {
-				relative = "editor",
-				width = ww,
-				height = wh,
-				row = row,
-				col = col,
-				zindex = 250,
-				title = state.title,
-				title_pos = "center",
-				footer = state.footer,
-				footer_pos = "center",
-			})
+			vim.api.nvim_win_set_config(state.win, win_config())
 			vim.api.nvim_set_current_win(state.win)
 		else
-			state.win = vim.api.nvim_open_win(buf, true, {
-				relative = "editor",
-				width = ww,
-				height = wh,
-				row = row,
-				col = col,
-				style = "minimal",
-				border = "rounded",
-				title = state.title,
-				title_pos = "center",
-				footer = state.footer,
-				footer_pos = "center",
-				zindex = 250,
-			})
+			local float = vim.tbl_extend("force", win_config(), { style = "minimal", border = "rounded" })
+			state.win = vim.api.nvim_open_win(buf, true, float)
 		end
 
 		apply_win_style(state.win)
@@ -193,27 +151,15 @@ function M.create(opts)
 	end
 
 	vim.api.nvim_create_autocmd("VimResized", {
-		group = resize_group,
+		group = vim.api.nvim_create_augroup("DockyardPopupResize" .. popup_seq, { clear = true }),
 		callback = recenter,
 	})
 
 	return {
 		open = open,
-		close = close,
-		recenter = recenter,
 		set_content = set_content,
-		is_open = is_open,
 		get_win = function()
 			return state.win
-		end,
-		get_buf = function()
-			return state.buf
-		end,
-		get_width = function()
-			if is_open() then
-				return vim.api.nvim_win_get_width(state.win)
-			end
-			return vim.o.columns
 		end,
 	}
 end

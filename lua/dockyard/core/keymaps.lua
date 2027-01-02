@@ -49,129 +49,6 @@ local M = {}
 ---@field volumes? DockyardVolumesKeymaps
 ---@field logs? DockyardLogsKeymaps
 
----@param value DockyardKeymapValue
----@return string[]|nil
-local function normalize(value)
-	if value == false or value == nil then
-		return nil
-	end
-	if type(value) == "string" then
-		if value == "" then
-			return nil
-		end
-		return { value }
-	end
-	if type(value) ~= "table" then
-		return nil
-	end
-	local out = {}
-	for _, k in ipairs(value) do
-		if type(k) == "string" and k ~= "" then
-			table.insert(out, k)
-		end
-	end
-	if #out == 0 then
-		return nil
-	end
-	return out
-end
-
----@param action_id string
----@return DockyardKeymapValue
-local function from_config(action_id)
-	local group, key = action_id:match("^([^.]+)%.(.+)$")
-	if not group or not key then
-		return nil
-	end
-	local cfg = require("dockyard.config").options.keymaps
-	if type(cfg) ~= "table" then
-		return nil
-	end
-	local section = cfg[group]
-	if type(section) ~= "table" then
-		return nil
-	end
-	return section[key]
-end
-
----@param action_id string
----@return string[]|nil
-function M.resolve(action_id)
-	return normalize(from_config(action_id))
-end
-
----@param action_id string
----@return string|string[]|nil
-function M.key(action_id)
-	local keys = M.resolve(action_id)
-	if not keys then
-		return nil
-	end
-	if #keys == 1 then
-		return keys[1]
-	end
-	return keys
-end
-
----@param action_id string
----@param base table
----@return table|nil
-function M.item(action_id, base)
-	local key = M.key(action_id)
-	if key == nil then
-		return nil
-	end
-	local out = vim.tbl_extend("force", {}, base)
-	out.key = key
-	return out
-end
-
----@param action_id string
----@return table|nil
-function M.removal(action_id)
-	local key = M.key(action_id)
-	if key == nil then
-		return nil
-	end
-	return { key = key }
-end
-
----@param list table
----@param entry table|nil
-function M.push(list, entry)
-	if entry ~= nil then
-		table.insert(list, entry)
-	end
-end
-
----@param action_ids string[]
----@param builtins string[]
----@return table<string, string[]>
-local function conflicts_for(action_ids, builtins)
-	local seen = {}
-	for _, action_id in ipairs(action_ids) do
-		for _, key in ipairs(M.resolve(action_id) or {}) do
-			seen[key] = seen[key] or {}
-			seen[key][action_id] = true
-		end
-	end
-
-	for _, key in ipairs(builtins or {}) do
-		seen[key] = seen[key] or {}
-		seen[key]["builtin:" .. key] = true
-	end
-
-	local conflicts = {}
-	for key, set in pairs(seen) do
-		local list = vim.tbl_keys(set)
-		table.sort(list)
-		if #list > 1 then
-			conflicts[key] = list
-		end
-	end
-	return conflicts
-end
-
 local UI_IDS = {
 	"ui.help",
 	"ui.close",
@@ -217,25 +94,125 @@ local LOGS_IDS = {
 	"logs.help",
 }
 
+---@param value DockyardKeymapValue
+---@return string[]|nil
+local function normalize(value)
+	if type(value) == "string" then
+		value = { value }
+	elseif type(value) ~= "table" then
+		return nil
+	end
+	local keys = {}
+	for _, key in ipairs(value) do
+		if type(key) == "string" and key ~= "" then
+			table.insert(keys, key)
+		end
+	end
+	return #keys > 0 and keys or nil
+end
+
+---@param action_id string
+---@return DockyardKeymapValue
+local function from_config(action_id)
+	local group, key = action_id:match("^([^.]+)%.(.+)$")
+	if not group then
+		return nil
+	end
+	local keymaps = require("dockyard.config").options.keymaps
+	if type(keymaps) ~= "table" then
+		return nil
+	end
+	local section = keymaps[group]
+	if type(section) ~= "table" then
+		return nil
+	end
+	return section[key]
+end
+
+---@param action_id string
+---@return string|string[]|nil
+local function key_of(action_id)
+	local keys = M.resolve(action_id)
+	if keys and #keys == 1 then
+		return keys[1]
+	end
+	return keys
+end
+
+---@param action_ids string[]
+---@return table<string, string[]>
+local function conflicts_for(action_ids)
+	local ids_by_key = {}
+	for _, action_id in ipairs(action_ids) do
+		for _, key in ipairs(M.resolve(action_id) or {}) do
+			ids_by_key[key] = ids_by_key[key] or {}
+			ids_by_key[key][action_id] = true
+		end
+	end
+
+	local conflicts = {}
+	for key, set in pairs(ids_by_key) do
+		local ids = vim.tbl_keys(set)
+		if #ids > 1 then
+			table.sort(ids)
+			conflicts[key] = ids
+		end
+	end
+	return conflicts
+end
+
 local function concat(...)
 	local out = {}
 	for _, t in ipairs({ ... }) do
-		for _, v in ipairs(t) do
-			table.insert(out, v)
-		end
+		vim.list_extend(out, t)
 	end
 	return out
+end
+
+---@param action_id string
+---@return string[]|nil
+function M.resolve(action_id)
+	return normalize(from_config(action_id))
+end
+
+---@param action_id string
+---@param base table
+---@return table|nil
+function M.item(action_id, base)
+	local key = key_of(action_id)
+	if key == nil then
+		return nil
+	end
+	return vim.tbl_extend("force", base, { key = key })
+end
+
+---@param action_id string
+---@return table|nil
+function M.removal(action_id)
+	local key = key_of(action_id)
+	if key == nil then
+		return nil
+	end
+	return { key = key }
+end
+
+---@param list table
+---@param entry table|nil
+function M.push(list, entry)
+	if entry ~= nil then
+		table.insert(list, entry)
+	end
 end
 
 ---@return table<string, table<string, string[]>>
 function M.validate()
 	return {
-		ui = conflicts_for(UI_IDS, {}),
-		containers = conflicts_for(concat(UI_IDS, CONTAINERS_IDS), {}),
-		images = conflicts_for(concat(UI_IDS, IMAGES_IDS), {}),
-		networks = conflicts_for(concat(UI_IDS, NETWORKS_IDS), {}),
-		volumes = conflicts_for(concat(UI_IDS, VOLUMES_IDS), {}),
-		logs = conflicts_for(LOGS_IDS, {}),
+		ui = conflicts_for(UI_IDS),
+		containers = conflicts_for(concat(UI_IDS, CONTAINERS_IDS)),
+		images = conflicts_for(concat(UI_IDS, IMAGES_IDS)),
+		networks = conflicts_for(concat(UI_IDS, NETWORKS_IDS)),
+		volumes = conflicts_for(concat(UI_IDS, VOLUMES_IDS)),
+		logs = conflicts_for(LOGS_IDS),
 	}
 end
 

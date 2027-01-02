@@ -1,18 +1,24 @@
-local M = {}
-
 local chips = require("dockyard.ui.panel.components.chips")
+local details = require("dockyard.ui.panel.details")
 local docker = require("dockyard.core.docker")
 local generic_popup = require("dockyard.ui.popups.popup")
 local help = require("dockyard.ui.popups.help")
-local panel_state = require("dockyard.ui.panel.state")
 local resolver = require("dockyard.core.keymaps")
 local tabs = require("dockyard.ui.panel.components.tabs")
 local ui_utils = require("dockyard.ui.utils")
 
+local M = {}
+
+---@alias DockyardPanelNode
+---| { kind: "container", item: Container }
+---| { kind: "image", item: Image }
+---| { kind: "network", item: Network }
+---| { kind: "volume", item: Volume }
+
 ---@class DockyardPanelTab
 ---@field key string
 ---@field label string
----@field render? fun(width: integer, height: integer): string[], table[]
+---@field render? fun(item: table, width: integer, height: integer): string[], table[]
 ---@field inspect? fun(data: table, width: integer): string[], table[] Renders docker inspect data
 ---@field stop? fun() Stops the tab's stream while it is hidden
 
@@ -23,8 +29,6 @@ local ui_utils = require("dockyard.ui.utils")
 local PANEL_GROUP = "Panel"
 local PANEL_INDEX = 100
 
-local ns = vim.api.nvim_create_namespace("dockyard.panel")
-
 ---@type table<string, DockyardPanelController>
 local CONTROLLERS = {
 	container = require("dockyard.ui.panel.controllers.container"),
@@ -34,7 +38,10 @@ local CONTROLLERS = {
 }
 
 local popup = nil
-local mapped_buf = nil
+---@type DockyardPanelNode|nil
+local current_node = nil
+---@type { buf: integer, items: table[] }|nil
+local mapped = nil
 ---@type table<string, integer>
 local tab_index = {}
 local inspect = { key = nil, data = nil }
@@ -75,13 +82,12 @@ end
 ---@return string[] lines, table[] spans
 local function tab_content(node, tab, width, height)
 	if not tab.inspect then
-		return tab.render(width, height)
+		return tab.render(node.item, width, height)
 	end
 
 	local data = inspect_data(node)
 	if not data then
-		local lines = { "", "  Loading..." }
-		return lines, { { line = 1, start_col = 2, end_col = #lines[2], hl_group = "DockyardMuted" } }
+		return details.message("Loading...")
 	end
 	return tab.inspect(data, width)
 end
@@ -106,13 +112,12 @@ end
 
 ---@param step integer
 local function cycle_tab(step)
-	local node = panel_state.current_node
-	if not node then
+	if not current_node then
 		return
 	end
 
-	local count = #CONTROLLERS[node.kind].tabs
-	tab_index[node.kind] = ((tab_index[node.kind] or 1) - 1 + step) % count + 1
+	local kind = current_node.kind
+	tab_index[kind] = ((tab_index[kind] or 1) - 1 + step) % #CONTROLLERS[kind].tabs + 1
 	M.render()
 end
 
@@ -123,7 +128,6 @@ local function ensure_popup()
 
 	popup = generic_popup.create({
 		title = " Detail ",
-		view = "panel",
 		on_resize = function()
 			M.render()
 		end,
@@ -131,66 +135,42 @@ local function ensure_popup()
 			stop_streams()
 			inspect.key = nil
 			inspect.data = nil
-			panel_state.current_node = nil
-			if mapped_buf then
-				local removal_items = {}
-				resolver.push(removal_items, resolver.removal("ui.next_view"))
-				resolver.push(removal_items, resolver.removal("ui.prev_view"))
-				resolver.push(removal_items, resolver.removal("ui.help"))
-				help.remove(PANEL_GROUP, removal_items, { buffer = mapped_buf })
+			current_node = nil
+			if mapped then
+				help.remove(PANEL_GROUP, mapped.items, { buffer = mapped.buf })
 			end
-			mapped_buf = nil
+			mapped = nil
 		end,
 	})
-
 	return popup
 end
 
-local function register_panel_keys(buf)
-	if mapped_buf == buf then
+local function register_keys(buf)
+	if mapped and mapped.buf == buf then
 		return
 	end
 
 	local items = {}
-	resolver.push(
-		items,
-		resolver.item("ui.next_view", {
-			desc = "Next tab",
-			callback = function()
-				cycle_tab(1)
-			end,
-			index = 1,
-		})
-	)
-	resolver.push(
-		items,
-		resolver.item("ui.prev_view", {
-			desc = "Previous tab",
-			callback = function()
-				cycle_tab(-1)
-			end,
-			index = 2,
-		})
-	)
-	resolver.push(
-		items,
-		resolver.item("ui.help", {
-			desc = "Toggle this help popup",
-			callback = function()
-				help.toggle({ buffer = buf })
-			end,
-			index = 99,
-		})
-	)
+	local function add(id, index, desc, callback)
+		resolver.push(items, resolver.item(id, { desc = desc, index = index, callback = callback }))
+	end
+	add("ui.next_view", 1, "Next tab", function()
+		cycle_tab(1)
+	end)
+	add("ui.prev_view", 2, "Previous tab", function()
+		cycle_tab(-1)
+	end)
+	add("ui.help", 99, "Toggle this help popup", function()
+		help.toggle({ buffer = buf })
+	end)
 	help.register(PANEL_GROUP, items, { buffer = buf, index = PANEL_INDEX })
 
-	mapped_buf = buf
+	mapped = { buf = buf, items = items }
 end
 
 ---@param node table|nil
 function M.open(node)
 	if not node or not node.item then
-		--- TODO: Pass notify function like the rest of the code
 		vim.notify("Dockyard: no item selected", vim.log.levels.WARN)
 		return
 	end
@@ -201,69 +181,30 @@ function M.open(node)
 	end
 
 	local p = ensure_popup()
-	panel_state.current_node = node
+	current_node = node
 
-	local kind_label = (node.kind or ""):sub(1, 1):upper() .. (node.kind or ""):sub(2)
+	local kind_label = node.kind:sub(1, 1):upper() .. node.kind:sub(2)
 	local item_name = node.item.name or node.item.repository or node.item.id or "-"
-	local title = string.format(" %s: %s ", kind_label, item_name)
-
 	local _, buf = p.open({
-		title = title,
+		title = string.format(" %s: %s ", kind_label, item_name),
 		footer = " Tab/S-Tab: switch tabs ",
-		view = "panel",
 	})
 
-	register_panel_keys(buf)
-
+	register_keys(buf)
 	M.render()
 end
 
 function M.render()
-	if not popup or not popup.is_open() then
+	if not popup or not current_node then
 		return
 	end
-
-	local buf = popup.get_buf()
 	local win = popup.get_win()
-	if not buf or not vim.api.nvim_buf_is_valid(buf) then
-		return
-	end
 	if not win or not vim.api.nvim_win_is_valid(win) then
 		return
 	end
 
-	local width = vim.api.nvim_win_get_width(win)
-	local height = vim.api.nvim_win_get_height(win)
-	local lines = { "", "  Nothing selected..." }
-	local spans = {}
-	if panel_state.current_node then
-		lines, spans = build(panel_state.current_node, width, height)
-	end
-
-	vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
-	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-	vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-	for _, span in ipairs(spans or {}) do
-		if
-			type(span) == "table"
-			and span.line ~= nil
-			and span.start_col ~= nil
-			and span.end_col ~= nil
-			and span.hl_group ~= nil
-		then
-			local line_text = vim.api.nvim_buf_get_lines(buf, span.line, span.line + 1, false)[1] or ""
-			local end_col = math.min(span.end_col, #line_text)
-			local start_col = math.min(span.start_col, end_col)
-			if end_col > start_col then
-				vim.api.nvim_buf_set_extmark(buf, ns, span.line, start_col, {
-					end_row = span.line,
-					end_col = end_col,
-					hl_group = span.hl_group,
-				})
-			end
-		end
-	end
-	vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
+	local lines, spans = build(current_node, vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win))
+	popup.set_content(lines, spans)
 end
 
 return M

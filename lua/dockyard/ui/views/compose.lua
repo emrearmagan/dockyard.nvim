@@ -24,7 +24,6 @@ local function container_row(c, name, state)
 	}
 end
 
----Groups containers by compose project. Containers outside a project come last.
 ---@param items Container[]
 ---@param state DockyardViewState
 local function build_rows(items, state)
@@ -90,11 +89,11 @@ end
 local function body(width, state)
 	local lines, line_map, spans = table_view.render({
 		columns = {
-			{ key = "name", name = "Name / Service", min_width = 22 },
-			{ key = "image", name = "Image", min_width = 20 },
-			{ key = "status", name = "Status", min_width = 14 },
-			{ key = "ports", name = "Ports", min_width = 12 },
-			{ key = "created", name = "Created", min_width = 10 },
+			{ key = "name", name = "Name / Service" },
+			{ key = "image", name = "Image" },
+			{ key = "status", name = "Status" },
+			{ key = "ports", name = "Ports" },
+			{ key = "created", name = "Created" },
 		},
 		rows = build_rows(data_state.containers.get_items(), state),
 		width = width,
@@ -108,4 +107,17 @@ local function body(width, state)
 	return lines, line_map, spans
 end
 
-return view.new(vim.tbl_extend("force", containers.def, { name = "compose", body = body }))
+local toggle = {
+	id = "ui.toggle_node",
+	desc = "Expand / Collapse compose project",
+	run = function(node, ctx)
+		ctx.toggle(node)
+	end,
+	kind = "compose_project",
+}
+
+return view.new(vim.tbl_extend("force", containers.def, {
+	name = "compose",
+	body = body,
+	keys = vim.list_extend({ toggle }, containers.def.keys),
+}))

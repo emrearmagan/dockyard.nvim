@@ -45,8 +45,7 @@ Dockyard provides a single Docker workspace inside Neovim. You can inspect conta
 
 - Neovim `>= 0.10`
 - Docker CLI available in `$PATH`
-- [`emrearmagan/lens.nvim`](https://github.com/emrearmagan/lens.nvim) for container logs
-- [`akinsho/toggleterm.nvim`](https://github.com/akinsho/toggleterm.nvim) (optional, for `T` shell keymap)
+- [`emrearmagan/lens.nvim`](https://github.com/emrearmagan/lens.nvim) `>= 0.3.0` for container logs
 
 ## Installation
 
@@ -57,10 +56,7 @@ Dockyard provides a single Docker workspace inside Neovim. You can inspect conta
   "emrearmagan/dockyard.nvim",
   dependencies = {
     "emrearmagan/lens.nvim", -- container logs
-    "akinsho/toggleterm.nvim", -- optional
   },
-  cmd = { "Dockyard", "DockyardFloat" },
-  lazy = true,
   config = function()
     require("dockyard").setup({})
   end,
@@ -83,13 +79,23 @@ require("dockyard").setup({
     -- Available views: "containers", "compose", "images", "networks", "volumes"
     -- "compose" shows containers grouped by Docker Compose project
     views = { "containers", "images", "networks", "volumes" },
+    -- "tab", "left" or "right"
+    layout = "tab",
+    -- Sidebar width, in columns or as a share of the screen below 1
+    width = 0.4,
   },
+  -- How `T` opens a shell, cmd is "docker exec -it <id> sh".
+  -- Use your own terminal plugin here, like `Snacks.terminal(cmd)`.
+  terminal = function(cmd)
+    vim.cmd("15split | terminal " .. cmd)
+    vim.cmd.startinsert()
+  end,
 })
 ```
 
 ## Logs
 
-Press `L` on a container, or run `:DockyardLogs <container>`. Logs open in a split below, or in a float when Dockyard floats. The container panel has a Logs tab too.
+Press `L` on a container, or run `:DockyardLogs <container>`. Logs open in a split below. The container panel has a Logs tab too.
 
 > [!NOTE]
 > Logs need [lens.nvim](https://github.com/emrearmagan/lens.nvim). It reads, parses, filters and colors them.
@@ -100,15 +106,16 @@ Read files inside a container, transform its logs or add colors under `logs`:
 require("dockyard").setup({
   logs = {
     -- Every container shows its docker logs. Give it sources for more, a tab each.
-    -- They're lens sources (:h lens-docker). Leave out `type` and `container`
-    -- to read this container's docker logs.
+    -- They're lens docker sources (:h lens-docker).
     containers = {
       api = {
-        { name = "stdout" },
+        { name = "stdout" }, -- this container's logs
+        { name = "db", container = "postgres" }, -- another container's logs
         {
           name = "app",
           path = "/var/log/app.json", -- a log file inside the container
           max_lines = 2000, -- default 5000
+          columns = { "time", "level", "user", "message" }, -- :h lens-views
           transform = { -- :h lens-transform
             function(rec)
               return rec.fields.level ~= "debug" and rec or nil
@@ -128,8 +135,7 @@ require("dockyard").setup({
 
 ## Commands
 
-- `:Dockyard` - open fullscreen UI
-- `:DockyardFloat` - open floating UI
+- `:Dockyard [tab|left|right]` - open the UI. Without an argument it uses `display.layout`.
 - `:DockyardBuild` - build a Docker image from the nearest `Dockerfile`. Tags the image after the parent directory name.
 - `:DockyardRun` - runs Docker Compose services (`docker compose up -d --force-recreate`). SUpports visual selection.
 - `:DockyardFiles <container> [path]` - browse a container's filesystem at `path` (defaults to `/`).

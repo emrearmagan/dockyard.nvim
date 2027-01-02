@@ -2,14 +2,20 @@
 --   require("dockyard").setup({
 --     display = {
 --       views = { "containers", "compose", "images", "networks", "volumes" },
+--       layout = "right", -- "tab", "left" or "right"
+--       width = 0.4, -- sidebar width, in columns or as a share of the screen below 1
 --     },
+--     -- How `T` opens a shell, cmd is "docker exec -it <id> sh". A split by default.
+--     terminal = function(cmd)
+--       Snacks.terminal(cmd)
+--     end,
 --     logs = {
 --       -- Every container shows its docker logs. Give it sources for more, a tab each.
---       -- They're lens sources (:h lens-docker). Leave out `type` and `container`
---       -- to read this container's docker logs.
+--       -- They're lens docker sources (:h lens-docker).
 --       containers = {
 --         api = {
---           { name = "stdout" },
+--           { name = "stdout" }, -- this container's logs
+--           { name = "db", container = "postgres" }, -- another container's logs
 --           {
 --             name = "app",
 --             path = "/var/log/app.json", -- a log file inside the container
@@ -35,27 +41,41 @@
 --     },
 --   })
 
---- @alias DockyardView "containers"|"compose"|"images"|"networks"|"volumes"
+---@alias DockyardView "containers"|"compose"|"images"|"networks"|"volumes"
 
---- @class DisplayConfig
---- @field views? DockyardView[] Ordered list of views shown in the navbar
+---@alias DockyardLayout "tab"|"left"|"right"
 
---- @class DockyardLogsConfig
---- @field containers? table<string, LensSource[]> Sources by container name, a tab for each. `type` defaults to "docker" and `container` to the container
---- @field highlights? LensHighlightRule[] Colors on top of the built-in ones
+---@class DisplayConfig
+---@field views? DockyardView[] Ordered list of views shown in the navbar
+---@field layout? DockyardLayout
+---@field width? number Sidebar width, in columns or as a share of the screen below 1
 
---- @class DockyardConfig
---- @field display? DisplayConfig Display settings
---- @field logs? DockyardLogsConfig Container logs
---- @field keymaps? DockyardKeymapsConfig Keybindings (see core/keymaps.lua for type)
+---@class DockyardLogsConfig
+---@field containers? table<string, LensSource[]> Sources by container name, a tab for each. `container` defaults to the container, `columns` picks the columns
+---@field highlights? LensHighlightRule[] Colors on top of the built-in ones
+
+---@class DockyardConfig
+---@field display? DisplayConfig
+---@field terminal? fun(cmd: string) Opens a container shell, cmd is "docker exec -it <id> sh"
+---@field logs? DockyardLogsConfig
+---@field keymaps? DockyardKeymapsConfig
 
 local M = {}
 
----@type DockyardConfig
+---@type DockyardLayout[]
+M.LAYOUTS = { "tab", "left", "right" }
+
 M.options = {
 	display = {
 		views = { "containers", "images", "networks", "volumes" },
+		---@type DockyardLayout
+		layout = "tab",
+		width = 0.4,
 	},
+	terminal = function(cmd)
+		vim.cmd("15split | terminal " .. cmd)
+		vim.cmd.startinsert()
+	end,
 	logs = {
 		containers = {},
 		highlights = {},

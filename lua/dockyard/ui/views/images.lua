@@ -4,6 +4,9 @@ local icons = require("dockyard.ui.icons")
 local table_view = require("dockyard.ui.components.table")
 local view = require("dockyard.ui.views.view")
 
+local IMAGE_HL = { name = "DockyardName", tag = "DockyardImage", image_id = "DockyardRunning" }
+local CONTAINER_HL = { tag = "DockyardPorts" }
+
 local function normalize_image_ref(ref)
 	local s = tostring(ref or "")
 	if s == "" then
@@ -14,64 +17,48 @@ local function normalize_image_ref(ref)
 	if digest_pos then
 		s = s:sub(1, digest_pos - 1)
 	end
-
 	return s
 end
 
+---@param img Image
+---@param containers Container[]
+---@return Container[]
 local function containers_for_image(img, containers)
 	local out = {}
 	local image_ref = normalize_image_ref((img.repository or "<none>") .. ":" .. (img.tag or "<none>"))
 	local image_id = tostring(img.id or "")
 
-	for _, c in ipairs(containers or {}) do
-		local c_ref = normalize_image_ref(c.image or c.image_id)
+	for _, c in ipairs(containers) do
+		local c_ref = normalize_image_ref(c.image)
 		local c_image = tostring(c.image or "")
 		if c_ref == image_ref or c_image == image_id or image_id:find(c_image, 1, true) == 1 then
 			table.insert(out, c)
 		end
 	end
 
+	table.sort(out, function(a, b)
+		return tostring(a.name or "") < tostring(b.name or "")
+	end)
 	return out
 end
 
+---@param img Image
+---@return string
 local function image_key(img)
-	if img and img.id and img.id ~= "" then
+	if img.id and img.id ~= "" then
 		return "img:" .. tostring(img.id)
 	end
-	return "img:"
-		.. normalize_image_ref((img and img.repository) or "<none>")
-		.. ":"
-		.. tostring((img and img.tag) or "<none>")
+	return "img:" .. normalize_image_ref(img.repository or "<none>") .. ":" .. tostring(img.tag or "<none>")
 end
 
+---@param img Image
+---@param containers Container[]
 ---@param state DockyardViewState
-local function build_image_parent_row(img, containers, state)
-	local children_src = containers_for_image(img, containers)
+local function image_row(img, containers, state)
 	local key = image_key(img)
-
-	table.sort(children_src, function(a, b)
-		return tostring(a.name or "") < tostring(b.name or "")
-	end)
-
-	local row = {
-		kind = "image",
-		key = key,
-		name = icons.image_icon("default") .. " " .. (img.repository or "<none>"),
-		tag = img.tag or "<none>",
-		image_id = tostring(img.id or ""):sub(1, 12),
-		size = img.size_human or img.size or "-",
-		created = img.created_since or img.created_at or "-",
-		expanded = state.expanded[key],
-		children = {},
-		_item = {
-			kind = "image",
-			item = img,
-			key = key,
-		},
-	}
-
-	for _, c in ipairs(children_src) do
-		table.insert(row.children, {
+	local children = {}
+	for _, c in ipairs(containers_for_image(img, containers)) do
+		table.insert(children, {
 			name = view.container_icon(c, state) .. " " .. (c.name or c.id or "-"),
 			_item = {
 				kind = "container",
@@ -80,37 +67,48 @@ local function build_image_parent_row(img, containers, state)
 		})
 	end
 
-	return row
+	return {
+		kind = "image",
+		key = key,
+		name = icons.image_icon("default") .. " " .. (img.repository or "<none>"),
+		tag = img.tag or "<none>",
+		image_id = tostring(img.id or ""):sub(1, 12),
+		size = img.size or "-",
+		created = img.created_since or "-",
+		expanded = state.expanded[key],
+		children = children,
+		_item = {
+			kind = "image",
+			item = img,
+			key = key,
+		},
+	}
 end
 
 ---@param state DockyardViewState
-local function to_tree_rows(images, containers, state)
-	local rows = {}
-	local sorted = vim.deepcopy(images or {})
-
-	table.sort(sorted, function(a, b)
+local function build_rows(state)
+	local images = vim.list_extend({}, data_state.images.get_items())
+	table.sort(images, function(a, b)
 		local a_ref = tostring(a.repository or "-")
 		local b_ref = tostring(b.repository or "-")
 		if a_ref == b_ref then
 			return tostring(a.tag or "") < tostring(b.tag or "")
 		end
-
 		return a_ref < b_ref
 	end)
 
-	for _, img in ipairs(sorted) do
-		table.insert(rows, build_image_parent_row(img, containers, state))
+	local containers = data_state.containers.get_items()
+	local rows = {}
+	for _, img in ipairs(images) do
+		table.insert(rows, image_row(img, containers, state))
 	end
-
 	return rows
 end
 
 ---@return table[]
 local function status()
-	local images = data_state.images.get_items()
-	local containers = data_state.containers.get_items()
 	local attached = 0
-	for _, c in ipairs(containers) do
+	for _, c in ipairs(data_state.containers.get_items()) do
 		if c.image and c.image ~= "" then
 			attached = attached + 1
 		end
@@ -118,7 +116,7 @@ local function status()
 
 	return {
 		{
-			text = string.format("%s %d", icons.image_icon("default"), #images),
+			text = string.format("%s %d", icons.image_icon("default"), #data_state.images.get_items()),
 			hl_group = "DockyardFooterAccent",
 		},
 		{
@@ -127,9 +125,6 @@ local function status()
 		},
 	}
 end
-
-local IMAGE_HL = { name = "DockyardName", tag = "DockyardImage", image_id = "DockyardRunning" }
-local CONTAINER_HL = { tag = "DockyardPorts" }
 
 local function cell_hl(row, col)
 	local hl = row.kind == "image" and IMAGE_HL or CONTAINER_HL
@@ -140,25 +135,22 @@ end
 ---@param state DockyardViewState
 ---@return string[] lines, table line_map, table spans
 local function body(width, state)
-	local rows = to_tree_rows(data_state.images.get_items(), data_state.containers.get_items(), state)
-
 	local lines, line_map, spans = table_view.render({
 		width = width,
 		margin = 1,
 		columns = {
-			{ key = "name", name = "Image / Container", min_width = 28 },
-			{ key = "tag", name = "Tag", min_width = 16 },
-			{ key = "image_id", name = "ID", min_width = 14 },
-			{ key = "size", name = "Size", min_width = 14 },
-			{ key = "created", name = "Created", min_width = 14 },
+			{ key = "name", name = "Image / Container" },
+			{ key = "tag", name = "Tag" },
+			{ key = "image_id", name = "ID" },
+			{ key = "size", name = "Size" },
+			{ key = "created", name = "Created" },
 		},
-		rows = rows,
+		rows = build_rows(state),
 		tree = { default_expanded = true },
 		cell_hl = cell_hl,
 	})
 
 	view.highlight_icons(lines, line_map, spans, state, { image = icons.image_icon("default") })
-
 	return lines, line_map, spans
 end
 
@@ -181,7 +173,7 @@ return view.new({
 			id = "images.remove",
 			desc = "Remove selected image",
 			run = function(node, ctx)
-				actions.remove(node.item, ctx.reload, ctx.notify)
+				actions.remove(node.item, ctx)
 			end,
 			kind = "image",
 		},
@@ -189,7 +181,7 @@ return view.new({
 			id = "images.prune",
 			desc = "Prune dangling images",
 			run = function(_, ctx)
-				actions.prune(ctx.reload, ctx.notify)
+				actions.prune(ctx)
 			end,
 		},
 		view.details,

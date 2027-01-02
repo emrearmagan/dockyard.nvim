@@ -1,26 +1,147 @@
 local M = {}
 
----Detect whether an container is in an in-progress transition.
+---@alias ContainerStatus
+---| "created"
+---| "running"
+---| "paused"
+---| "starting"
+---| "restarting"
+---| "removing"
+---| "exited"
+---| "dead"
+---| "unknown"
+
+---@class Container
+---@field id string
+---@field name string
+---@field image string
+---@field command string
+---@field status ContainerStatus
+---@field status_message string
+---@field ports string
+---@field networks string
+---@field created string
+---@field created_since string
+---@field labels string
+---@field compose_project string|nil
+---@field compose_service string|nil
+
+---@class Image
+---@field id string
+---@field repository string
+---@field tag string
+---@field created string
+---@field created_since string
+---@field size string
+
+---@class Network
+---@field id string
+---@field name string
+---@field driver string
+---@field scope string
+---@field created string
+
+---@class Volume
+---@field name string
+---@field driver string
+---@field mountpoint string
+---@field scope string
+---@field labels string
+
+---@class ContainerStats
+---@field cpu_perc string
+---@field mem_usage string
+---@field mem_perc string
+---@field net_io string
+---@field block_io string
+---@field pids string
+
+local DOCKER_STATES = {
+	created = true,
+	running = true,
+	paused = true,
+	restarting = true,
+	removing = true,
+	exited = true,
+	dead = true,
+}
+
+---@param labels string|nil
+---@param key string
+---@return string|nil
+local function label_value(labels, key)
+	if type(labels) ~= "string" then
+		return nil
+	end
+	for pair in labels:gmatch("([^,]+)") do
+		local k, val = pair:match("^(.-)=(.*)$")
+		if k == key and val ~= "" then
+			return val
+		end
+	end
+	return nil
+end
+
+---@param ports string|nil
+---@return string
+local function format_ports(ports)
+	local seen = {}
+	local result = {}
+	for part in (ports or ""):gmatch("[^,]+") do
+		local host, container = part:match(":(%d+%-?%d*)%->(%d+%-?%d*)")
+		local port = host and (host .. "→" .. container) or part:match("^%s*(%d+%-?%d*)/tcp")
+		if port and not seen[port] then
+			seen[port] = true
+			table.insert(result, port)
+		end
+	end
+	return table.concat(result, ", ")
+end
+
+---@param state string
+---@param message string|nil
+---@return string
+local function normalize_status(state, message)
+	if state ~= "running" then
+		return DOCKER_STATES[state] and state or "unknown"
+	end
+	message = message or ""
+	if message:find("(health: starting)", 1, true) or message:find("(starting)", 1, true) then
+		return "starting"
+	end
+	if message:find("(unhealthy)", 1, true) then
+		return "dead"
+	end
+	return "running"
+end
+
+---@param args string[]
+---@param callback fun(result: { ok: boolean, data?: table[], error?: string })
+local function list(args, callback)
+	M.run(args, function(result)
+		if not result.ok then
+			return callback({ ok = false, error = result.error })
+		end
+		local items = {}
+		for line in result.data:gmatch("[^\r\n]+") do
+			local ok, item = pcall(vim.json.decode, line)
+			if ok and item then
+				table.insert(items, item)
+			end
+		end
+		callback({ ok = true, data = items })
+	end)
+end
+
 ---@param container Container|nil
 ---@return boolean
 function M.is_transitional_status(container)
 	if not container or not container.status_message then
 		return false
 	end
-
-	-- if container.name and container.name:find("backend", 1, true) then
-	-- 	return true
-	-- end
-	-- return false
-
-	if container.status == "restarting" or container.status == "starting" or container.status == "removing" then
-		return true
-	end
-
-	return false
+	return container.status == "restarting" or container.status == "starting" or container.status == "removing"
 end
 
----Detect whether any container is in an in-progress transition.
 ---@param containers Container[]|nil
 ---@return boolean
 function M.has_transitional_status(containers)
@@ -29,7 +150,6 @@ function M.has_transitional_status(containers)
 			return true
 		end
 	end
-
 	return false
 end
 
@@ -43,101 +163,19 @@ function M.run(args, callback)
 				callback({ ok = true, data = result.stdout or "" })
 			else
 				local stderr = vim.trim(result.stderr or "")
-				callback({
-					ok = false,
-					error = stderr ~= "" and stderr or "Docker command failed",
-				})
+				callback({ ok = false, error = stderr ~= "" and stderr or "Docker command failed" })
 			end
 		end)
 	end)
 
 	if not ok then
 		vim.schedule(function()
-			callback({
-				ok = false,
-				error = tostring(err),
-			})
+			callback({ ok = false, error = tostring(err) })
 		end)
 	end
 end
 
----@alias ContainerStatus
----| "created"
----| "running"
----| "paused"
----| "starting"
----| "restarting"
----| "removing"
----| "exited"
----| "dead"
----| "unknown"
-
---- @class Container
---- @field id string
---- @field name string
---- @field image string
---- @field command string
---- @field status ContainerStatus
---- @field status_message string
---- @field ports string
---- @field networks string
---- @field created string
---- @field created_since string
---- @field labels string
---- @field compose_project string|nil
---- @field compose_service string|nil
-
----Extract a label value from docker ps label string (key=val,key=val).
----@param labels string|nil
----@param key string
----@return string|nil
-local function extract_compose_label(labels, key)
-	if type(labels) ~= "string" or labels == "" then
-		return nil
-	end
-	for pair in labels:gmatch("([^,]+)") do
-		local k, val = pair:match("^(.-)=(.*)$")
-		if k == key and val and val ~= "" then
-			return val
-		end
-	end
-	return nil
-end
-
----@return string
-local function format_ports(ports)
-	if not ports or ports == "" then
-		return ""
-	end
-
-	local seen = {}
-	local result = {}
-
-	for part in ports:gmatch("[^,]+") do
-		part = part:gsub("^%s+", ""):gsub("%s+$", "")
-
-		-- mapped ports
-		local host, container = part:match(":(%d+%-?%d*)%->(%d+%-?%d*)")
-		if host and container then
-			local key = host .. "→" .. container
-			if not seen[key] then
-				seen[key] = true
-				table.insert(result, key)
-			end
-		else
-			-- exposed only
-			local port = part:match("^(%d+%-?%d*)/tcp")
-			if port and not seen[port] then
-				seen[port] = true
-				table.insert(result, port)
-			end
-		end
-	end
-
-	return table.concat(result, ", ")
-end
-
---- @alias ContainerCallback fun(result: {ok: boolean, data: Container[], error?: string})
+---@param callback fun(result: { ok: boolean, data?: Container[], error?: string })
 function M.list_containers(callback)
 	local format = table.concat({
 		"{",
@@ -157,80 +195,21 @@ function M.list_containers(callback)
 
 	M.run({ "ps", "-a", "--format", format }, function(result)
 		if not result.ok then
-			callback(result)
-			return
+			return callback({ ok = false, error = result.error })
 		end
 
-		local valid_status = {
-			created = true,
-			running = true,
-			paused = true,
-			restarting = true,
-			removing = true,
-			exited = true,
-			dead = true,
-		}
-
-		local function normalize_status(status, status_message)
-			if not valid_status[status] then
-				return "unknown"
-			end
-
-			local msg = status_message or ""
-
-			if status == "restarting" then
-				return "restarting"
-			end
-
-			if status == "paused" then
-				return "paused"
-			end
-
-			if status == "removing" then
-				return "removing"
-			end
-
-			if status == "dead" then
-				return "dead"
-			end
-
-			if status == "created" then
-				return "created"
-			end
-
-			if status == "exited" then
-				return "exited"
-			end
-
-			if status == "running" then
-				if msg:find("(health: starting)", 1, true) or msg:find("(starting)", 1, true) then
-					return "starting"
-				end
-
-				if msg:find("(unhealthy)", 1, true) then
-					return "dead"
-				end
-
-				return "running"
-			end
-
-			return "unknown"
-		end
-
-		--- @type Container[]
+		---@type Container[]
 		local containers = {}
-		if result.data ~= "" then
-			for line in result.data:gmatch("[^\r\n]+") do
-				local ok, parsed = pcall(vim.json.decode, line)
-				if ok and parsed then
-					parsed.status = normalize_status(parsed.status, parsed.status_message)
-					parsed.compose_project = extract_compose_label(parsed.labels, "com.docker.compose.project")
-					parsed.compose_service = extract_compose_label(parsed.labels, "com.docker.compose.service")
-					parsed.ports = format_ports(parsed.ports)
-					table.insert(containers, parsed)
-				else
-					vim.notify("Failed to parse container line: " .. line, vim.log.levels.WARN)
-				end
+		for line in result.data:gmatch("[^\r\n]+") do
+			local ok, container = pcall(vim.json.decode, line)
+			if ok and container then
+				container.status = normalize_status(container.status, container.status_message)
+				container.compose_project = label_value(container.labels, "com.docker.compose.project")
+				container.compose_service = label_value(container.labels, "com.docker.compose.service")
+				container.ports = format_ports(container.ports)
+				table.insert(containers, container)
+			else
+				vim.notify("Failed to parse container line: " .. line, vim.log.levels.WARN)
 			end
 		end
 
@@ -238,16 +217,8 @@ function M.list_containers(callback)
 	end)
 end
 
---- @class Image
---- @field id string
---- @field repository string
---- @field tag string
---- @field created string
---- @field created_since string
---- @field size string
-
---- @param callback fun(result: {ok: boolean, data: Image[], error?: string})
-M.list_images = function(callback)
+---@param callback fun(result: { ok: boolean, data?: Image[], error?: string })
+function M.list_images(callback)
 	local format = table.concat({
 		"{",
 		'  "id": {{json .ID}},',
@@ -258,37 +229,11 @@ M.list_images = function(callback)
 		'  "size": {{json .Size}}',
 		"}",
 	}, "")
-
-	M.run({ "images", "--format", format }, function(result)
-		if not result.ok then
-			callback(result)
-			return
-		end
-
-		--- @type Image[]
-		local images = {}
-		if result.data ~= "" then
-			for line in result.data:gmatch("[^\r\n]+") do
-				local ok, parsed = pcall(vim.json.decode, line)
-				if ok and parsed then
-					table.insert(images, parsed)
-				end
-			end
-		end
-
-		callback({ ok = true, data = images })
-	end)
+	list({ "images", "--format", format }, callback)
 end
 
---- @class Network
---- @field id string
---- @field name string
---- @field driver string
---- @field scope string
---- @field created string
-
---- @param callback fun(result: {ok: boolean, data: Network[], error?: string})
-M.list_networks = function(callback)
+---@param callback fun(result: { ok: boolean, data?: Network[], error?: string })
+function M.list_networks(callback)
 	local format = table.concat({
 		"{",
 		'  "id": {{json .ID}},',
@@ -298,37 +243,11 @@ M.list_networks = function(callback)
 		'  "created": {{json .CreatedAt}}',
 		"}",
 	}, "")
-
-	M.run({ "network", "ls", "--format", format }, function(result)
-		if not result.ok then
-			callback(result)
-			return
-		end
-
-		--- @type Network[]
-		local networks = {}
-		if result.data ~= "" then
-			for line in result.data:gmatch("[^\r\n]+") do
-				local ok, parsed = pcall(vim.json.decode, line)
-				if ok and parsed then
-					table.insert(networks, parsed)
-				end
-			end
-		end
-
-		callback({ ok = true, data = networks })
-	end)
+	list({ "network", "ls", "--format", format }, callback)
 end
 
---- @class Volume
---- @field name string
---- @field driver string
---- @field mountpoint string
---- @field scope string
---- @field labels string
-
---- @param callback fun(result: {ok: boolean, data: Volume[], error?: string})
-M.list_volumes = function(callback)
+---@param callback fun(result: { ok: boolean, data?: Volume[], error?: string })
+function M.list_volumes(callback)
 	local format = table.concat({
 		"{",
 		'  "name": {{json .Name}},',
@@ -338,103 +257,43 @@ M.list_volumes = function(callback)
 		'  "labels": {{json .Labels}}',
 		"}",
 	}, "")
-
-	M.run({ "volume", "ls", "--format", format }, function(result)
-		if not result.ok then
-			callback(result)
-			return
-		end
-
-		--- @type Volume[]
-		local volumes = {}
-		if result.data ~= "" then
-			for line in result.data:gmatch("[^\r\n]+") do
-				local ok, parsed = pcall(vim.json.decode, line)
-				if ok and parsed then
-					table.insert(volumes, parsed)
-				end
-			end
-		end
-
-		callback({ ok = true, data = volumes })
-	end)
+	list({ "volume", "ls", "--format", format }, callback)
 end
 
---- @param volume_name string
---- @param action "rm"
---- @param callback fun(result: {ok: boolean, error?: string})
-M.volume_action = function(volume_name, action, callback)
-	M.run({ "volume", action, volume_name }, function(result)
-		if result.ok then
-			callback({ ok = true })
-		else
-			callback({ ok = false, error = result.error })
-		end
-	end)
+---@param volume_name string
+---@param callback fun(result: { ok: boolean, error?: string })
+function M.volume_remove(volume_name, callback)
+	M.run({ "volume", "rm", volume_name }, callback)
 end
 
---- @param container_id string
---- @param action "start"|"stop"|"restart"|"rm"
---- @param callback fun(result: {ok: boolean, error?: string})
-M.container_action = function(container_id, action, callback)
-	M.run({ action, container_id }, function(result)
-		if result.ok then
-			callback({ ok = true, error = nil })
-		else
-			callback({ ok = false, error = result.error })
-		end
-	end)
+---@param container_id string
+---@param action "start"|"stop"|"restart"|"rm"
+---@param callback fun(result: { ok: boolean, error?: string })
+function M.container_action(container_id, action, callback)
+	M.run({ action, container_id }, callback)
 end
 
---- @param image_id string
---- @param action "rm"
---- @param callback fun(result: {ok: boolean, error?: string})
-M.image_action = function(image_id, action, callback)
-	M.run({ "image", action, image_id }, function(result)
-		if result.ok then
-			callback({ ok = true })
-		else
-			callback({ ok = false, error = result.error })
-		end
-	end)
+---@param image_id string
+---@param callback fun(result: { ok: boolean, error?: string })
+function M.image_remove(image_id, callback)
+	M.run({ "image", "rm", image_id }, callback)
 end
 
---- @param callback fun(result: {ok: boolean, error?: string})
-M.image_prune = function(callback)
-	M.run({ "image", "prune", "-f", "-a" }, function(result)
-		if result.ok then
-			callback({ ok = true })
-		else
-			callback({ ok = false, error = result.error })
-		end
-	end)
+---@param callback fun(result: { ok: boolean, error?: string })
+function M.image_prune(callback)
+	M.run({ "image", "prune", "-f", "-a" }, callback)
 end
 
---- @param network_id string
---- @param action "rm"
---- @param callback fun(result: {ok: boolean, error?: string})
-M.network_action = function(network_id, action, callback)
-	M.run({ "network", action, network_id }, function(result)
-		if result.ok then
-			callback({ ok = true })
-		else
-			callback({ ok = false, error = result.error })
-		end
-	end)
+---@param network_id string
+---@param callback fun(result: { ok: boolean, error?: string })
+function M.network_remove(network_id, callback)
+	M.run({ "network", "rm", network_id }, callback)
 end
 
---- @class ContainerStats
---- @field cpu_perc string
---- @field mem_usage string
---- @field mem_perc string
---- @field net_io string
---- @field block_io string
---- @field pids string
-
---- @param container_id string
---- @param on_stats fun(data: ContainerStats)
---- @return fun() stop
-M.stream_stats = function(container_id, on_stats)
+---@param container_id string
+---@param on_stats fun(data: ContainerStats)
+---@return fun() stop
+function M.stream_stats(container_id, on_stats)
 	local format = table.concat({
 		"{",
 		'  "cpu_perc": {{json .CPUPerc}},',
@@ -468,26 +327,19 @@ M.stream_stats = function(container_id, on_stats)
 	end
 end
 
---- @param container_id string
---- @param callback fun(result: {ok: boolean, data?: string, error?: string})
-M.container_top = function(container_id, callback)
-	M.run({ "top", container_id }, function(result)
-		if not result.ok then
-			callback(result)
-			return
-		end
-		callback({ ok = true, data = result.data })
-	end)
+---@param container_id string
+---@param callback fun(result: { ok: boolean, data?: string, error?: string })
+function M.container_top(container_id, callback)
+	M.run({ "top", container_id }, callback)
 end
 
---- @param type "container"|"image"|"network"|"volume"
---- @param id string
---- @param callback fun(result: {ok: boolean, data?: table, error?: string})
-M.inspect = function(type, id, callback)
-	M.run({ "inspect", "--type", type, id }, function(result)
+---@param kind "container"|"image"|"network"|"volume"
+---@param id string
+---@param callback fun(result: { ok: boolean, data?: table, error?: string })
+function M.inspect(kind, id, callback)
+	M.run({ "inspect", "--type", kind, id }, function(result)
 		if not result.ok then
-			callback(result)
-			return
+			return callback({ ok = false, error = result.error })
 		end
 
 		local ok, parsed = pcall(vim.json.decode, result.data)

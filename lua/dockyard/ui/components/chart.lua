@@ -1,26 +1,29 @@
 local M = {}
 
 local BRAILLE_BASE = 0x2800
+local AXIS = "│"
 
-local LEFT_DOT = { 1, 2, 4, 64 } -- dot offsets for left  column, rows 0-3
-local RIGHT_DOT = { 8, 16, 32, 128 } -- dot offsets for right column, rows 0-3
+-- Braille dot bits for rows 0-3 of the left and the right column.
+local LEFT_DOT = { 1, 2, 4, 64 }
+local RIGHT_DOT = { 8, 16, 32, 128 }
 
 ---@class ChartRenderOpts
 ---@field data number[]
 ---@field width number
----@field height? number
----@field min? number
----@field max? number
+---@field height number
 ---@field title? string
 ---@field value? string
+---@field max? number Top of the chart, the highest value by default
 ---@field hl_group string
 ---@field title_hl? string
 ---@field value_hl? string
----@field margin? number
+---@field margin number
 
-local function format_y_label(v)
+---@param v number
+---@return string
+local function y_label(v)
 	local s
-	if v >= 100 then
+	if v >= 100 or v == 0 then
 		s = tostring(math.floor(v))
 	elseif v >= 10 then
 		s = string.format("%.1f", v)
@@ -29,110 +32,67 @@ local function format_y_label(v)
 	else
 		s = string.format("%.3f", v)
 	end
-	if #s > 4 then
-		s = s:sub(1, 4)
+	return string.format("%4s", s:sub(1, 4))
+end
+
+---@param data number[]
+---@param max? number
+---@return number
+local function top(data, max)
+	if max then
+		return max
 	end
-	return string.format("%4s", s)
+
+	local hi = 0
+	for _, v in ipairs(data) do
+		hi = math.max(hi, v)
+	end
+	return hi > 0 and hi or 1
 end
 
 ---@param opts ChartRenderOpts
 ---@return string[] lines, table[] spans
 function M.render(opts)
-	local data = opts.data or {}
-	local height = opts.height or 6
-	local margin = opts.margin or 1
-	local hl = opts.hl_group or "Normal"
+	local data = opts.data
+	local height = opts.height
+	local margin = opts.margin
+	local hl = opts.hl_group
 	local pad = string.rep(" ", margin)
-	local width = opts.width or 40
 
 	-- Layout: margin + 4 (y-label) + │ + chart columns
-	local sep = "│"
-	local chart_cols = math.max(3, width - (margin * 2) - 4 - 1)
+	local chart_cols = math.max(3, opts.width - (margin * 2) - 4 - 1)
 
-	-- Min / max
-	local min_val = opts.min
-	local max_val = opts.max
-	if not min_val or not max_val then
-		local lo, hi = math.huge, -math.huge
-		for _, v in ipairs(data) do
-			if v < lo then
-				lo = v
-			end
-			if v > hi then
-				hi = v
-			end
-		end
-		if lo == math.huge then
-			lo, hi = 0, 0
-		end
-		if not min_val then
-			min_val = lo
-		end
-		if not max_val then
-			max_val = hi
-		end
-	end
-
-	if max_val <= min_val then
-		local center = min_val
-		local epsilon = math.max(math.abs(center) * 0.1, 0.001)
-		min_val = center - epsilon
-		max_val = center + epsilon
-	end
-
-	local range = max_val - min_val
+	local max_val = top(data, opts.max)
 
 	-- Two data points per terminal column (left and right side of each braille char)
 	local data_width = chart_cols * 2
-	local sampled = {}
-	if #data == 0 then
-		for i = 1, data_width do
-			sampled[i] = min_val
-		end
-	elseif #data <= data_width then
-		local off = data_width - #data
-		for i = 1, off do
-			sampled[i] = min_val
-		end
-		for i = 1, #data do
-			sampled[off + i] = data[i]
-		end
-	else
-		local off = #data - data_width
-		for i = 1, data_width do
-			sampled[i] = data[off + i]
-		end
-	end
-
-	-- Map each data point to an absolute dot row (0 = top, height*4-1 = bottom)
 	local dot_height = height * 4
-	local data_dot = {}
+	local offset = #data - data_width
+	local dots = {}
 	for i = 1, data_width do
-		local norm = math.max(0, math.min(1, (sampled[i] - min_val) / range))
-		data_dot[i] = math.floor((1 - norm) * (dot_height - 1) + 0.5)
-	end
-
-	-- Build the offset grid: grid[col][row] accumulates dot offsets
-	local grid = {}
-	for c = 1, chart_cols do
-		grid[c] = {}
-		for r = 0, height - 1 do
-			grid[c][r] = 0
+		local v = data[offset + i]
+		if v then
+			local norm = math.max(0, math.min(1, v / max_val))
+			-- Dot row 0 is the top.
+			dots[i] = math.floor((1 - norm) * (dot_height - 1) + 0.5)
 		end
 	end
 
-	for data_col = 1, data_width do
-		local char_col = math.ceil(data_col / 2)
-		local dot_offsets = (data_col % 2 == 1) and LEFT_DOT or RIGHT_DOT
-
-		local curr = data_dot[data_col]
-		local prev = data_col > 1 and data_dot[data_col - 1] or curr
-
-		for abs_dot = math.min(prev, curr), math.max(prev, curr) do
-			local char_row = math.floor(abs_dot / 4)
-			local dot_row = abs_dot % 4
-			if char_row >= 0 and char_row < height then
-				grid[char_col][char_row] = grid[char_col][char_row] + dot_offsets[dot_row + 1]
+	local grid = {}
+	for col = 1, chart_cols do
+		grid[col] = {}
+		for row = 0, height - 1 do
+			grid[col][row] = 0
+		end
+	end
+	for i = 1, data_width do
+		if dots[i] then
+			local col = math.ceil(i / 2)
+			local bits = i % 2 == 1 and LEFT_DOT or RIGHT_DOT
+			local prev = dots[i - 1] or dots[i]
+			for dot = math.min(prev, dots[i]), math.max(prev, dots[i]) do
+				local row = math.floor(dot / 4)
+				grid[col][row] = grid[col][row] + bits[dot % 4 + 1]
 			end
 		end
 	end
@@ -140,7 +100,6 @@ function M.render(opts)
 	local lines = {}
 	local spans = {}
 
-	-- Optional title line
 	if opts.title or opts.value then
 		local title = opts.title or ""
 		local value = opts.value or ""
@@ -156,46 +115,34 @@ function M.render(opts)
 		end
 	end
 
-	-- Chart rows
-	for char_row = 0, height - 1 do
-		local y_label
-		if char_row == 0 then
-			y_label = format_y_label(max_val)
-		elseif char_row == height - 1 then
-			y_label = format_y_label(min_val)
-		else
-			y_label = "    "
+	for row = 0, height - 1 do
+		local label = "    "
+		if row == 0 then
+			label = y_label(max_val)
+		elseif row == height - 1 then
+			label = y_label(0)
 		end
 
-		local row_chars = {}
-		for c = 1, chart_cols do
-			table.insert(row_chars, vim.fn.nr2char(BRAILLE_BASE + grid[c][char_row]))
+		local chars = {}
+		for col = 1, chart_cols do
+			chars[col] = vim.fn.nr2char(BRAILLE_BASE + grid[col][row])
 		end
-		local chart_str = table.concat(row_chars)
-		local line = pad .. y_label .. sep .. chart_str
-		table.insert(lines, line)
+		local chart = table.concat(chars)
+		local lnum = #lines
+		table.insert(lines, pad .. label .. AXIS .. chart)
 
-		local line_idx = #lines - 1
-
-		if char_row == 0 or char_row == height - 1 then
-			table.insert(
-				spans,
-				{ line = line_idx, start_col = margin, end_col = margin + #y_label, hl_group = "DockyardMuted" }
-			)
+		local axis_start = margin + #label
+		local chart_start = axis_start + #AXIS
+		if row == 0 or row == height - 1 then
+			table.insert(spans, { line = lnum, start_col = margin, end_col = axis_start, hl_group = "DockyardMuted" })
 		end
-
-		local sep_start = margin + #y_label
-		table.insert(
-			spans,
-			{ line = line_idx, start_col = sep_start, end_col = sep_start + #sep, hl_group = "DockyardMuted" }
-		)
-
-		local chart_start = sep_start + #sep
-		table.insert(
-			spans,
-			{ line = line_idx, start_col = chart_start, end_col = chart_start + #chart_str, hl_group = hl }
-		)
+		table.insert(spans, { line = lnum, start_col = axis_start, end_col = chart_start, hl_group = "DockyardMuted" })
+		table.insert(spans, { line = lnum, start_col = chart_start, end_col = chart_start + #chart, hl_group = hl })
 	end
+
+	local x_axis = pad .. "    └" .. string.rep("─", chart_cols)
+	table.insert(spans, { line = #lines, start_col = margin, end_col = #x_axis, hl_group = "DockyardMuted" })
+	table.insert(lines, x_axis)
 
 	return lines, spans
 end

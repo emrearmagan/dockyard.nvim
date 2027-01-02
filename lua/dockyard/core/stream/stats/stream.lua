@@ -1,31 +1,50 @@
-local M = {}
-
 local docker = require("dockyard.core.docker")
+
+local M = {}
 
 ---@class StatsSnapshot
 ---@field cpu number
 ---@field mem number
 
----@class StatsStreamInstance
----@field container_id string|nil
----@field history StatsSnapshot[]
----@field latest ContainerStats|nil
----@field max_history number
----@field _stop_fn fun()|nil
----@field start fun(self: StatsStreamInstance, container_id: string)
----@field stop fun(self: StatsStreamInstance)
----@field cpu_data fun(self: StatsStreamInstance): number[]
----@field mem_data fun(self: StatsStreamInstance): number[]
----@field cpu_avg fun(self: StatsStreamInstance): number
----@field cpu_peak fun(self: StatsStreamInstance): number
----@field mem_peak fun(self: StatsStreamInstance): number
+---@param value string|nil
+---@return number
+local function percent(value)
+	return tonumber((value or ""):match("([%d%.]+)")) or 0
+end
+
+---@param history StatsSnapshot[]
+---@param key "cpu"|"mem"
+---@return number[]
+local function values(history, key)
+	local out = {}
+	for _, snapshot in ipairs(history) do
+		table.insert(out, snapshot[key])
+	end
+	return out
+end
+
+---@param history StatsSnapshot[]
+---@param key "cpu"|"mem"
+---@return number
+local function peak(history, key)
+	local max = 0
+	for _, snapshot in ipairs(history) do
+		max = math.max(max, snapshot[key])
+	end
+	return max
+end
 
 ---@param opts? { on_update?: fun(), max_history?: number }
 ---@return StatsStreamInstance
 function M.create(opts)
 	opts = opts or {}
 
-	---@type StatsStreamInstance
+	---@class StatsStreamInstance
+	---@field container_id string|nil
+	---@field history StatsSnapshot[]
+	---@field latest ContainerStats|nil
+	---@field max_history number
+	---@field _stop_fn fun()|nil
 	local instance = {
 		container_id = nil,
 		history = {},
@@ -43,15 +62,10 @@ function M.create(opts)
 
 		self._stop_fn = docker.stream_stats(container_id, function(data)
 			self.latest = data
-
-			local cpu = tonumber((data.cpu_perc or ""):match("([%d%.]+)")) or 0
-			local mem = tonumber((data.mem_perc or ""):match("([%d%.]+)")) or 0
-
-			table.insert(self.history, { cpu = cpu, mem = mem })
+			table.insert(self.history, { cpu = percent(data.cpu_perc), mem = percent(data.mem_perc) })
 			while #self.history > self.max_history do
 				table.remove(self.history, 1)
 			end
-
 			if opts.on_update then
 				opts.on_update()
 			end
@@ -68,20 +82,12 @@ function M.create(opts)
 
 	---@return number[]
 	function instance:cpu_data()
-		local out = {}
-		for _, h in ipairs(self.history) do
-			table.insert(out, h.cpu)
-		end
-		return out
+		return values(self.history, "cpu")
 	end
 
 	---@return number[]
 	function instance:mem_data()
-		local out = {}
-		for _, h in ipairs(self.history) do
-			table.insert(out, h.mem)
-		end
-		return out
+		return values(self.history, "mem")
 	end
 
 	---@return number
@@ -90,32 +96,20 @@ function M.create(opts)
 			return 0
 		end
 		local sum = 0
-		for _, h in ipairs(self.history) do
-			sum = sum + h.cpu
+		for _, snapshot in ipairs(self.history) do
+			sum = sum + snapshot.cpu
 		end
 		return sum / #self.history
 	end
 
 	---@return number
 	function instance:cpu_peak()
-		local peak = 0
-		for _, h in ipairs(self.history) do
-			if h.cpu > peak then
-				peak = h.cpu
-			end
-		end
-		return peak
+		return peak(self.history, "cpu")
 	end
 
 	---@return number
 	function instance:mem_peak()
-		local peak = 0
-		for _, h in ipairs(self.history) do
-			if h.mem > peak then
-				peak = h.mem
-			end
-		end
-		return peak
+		return peak(self.history, "mem")
 	end
 
 	return instance

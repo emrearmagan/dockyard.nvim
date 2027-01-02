@@ -9,48 +9,22 @@ local M = {}
 ---@return string line
 ---@return table[] spans
 function M.render(items, padding_x)
-	local rendered = {}
-	for _, item in ipairs(items or {}) do
+	local line = string.rep(" ", padding_x or 0)
+	local spans = {}
+	for _, item in ipairs(items) do
 		if type(item.text) == "string" and item.text ~= "" then
-			table.insert(rendered, {
-				text = " " .. item.text .. " ",
-				hl_group = item.hl_group,
-			})
+			if #spans > 0 then
+				line = line .. " "
+			end
+			local chip = " " .. item.text .. " "
+			table.insert(spans, { line = 0, start_col = #line, end_col = #line + #chip, hl_group = item.hl_group })
+			line = line .. chip
 		end
 	end
 
-	if #rendered == 0 then
+	if #spans == 0 then
 		return "", {}
 	end
-
-	local gap = " "
-	local parts = {}
-	for i, chip in ipairs(rendered) do
-		table.insert(parts, chip.text)
-		if i < #rendered then
-			table.insert(parts, gap)
-		end
-	end
-
-	local content = table.concat(parts)
-	local pad = math.max(0, padding_x or 0)
-	local line = string.rep(" ", pad) .. content
-
-	local spans = {}
-	local cursor = pad
-	for i, chip in ipairs(rendered) do
-		table.insert(spans, {
-			line = 0,
-			start_col = cursor,
-			end_col = cursor + #chip.text,
-			hl_group = chip.hl_group,
-		})
-		cursor = cursor + #chip.text
-		if i < #rendered then
-			cursor = cursor + #gap
-		end
-	end
-
 	return line, spans
 end
 

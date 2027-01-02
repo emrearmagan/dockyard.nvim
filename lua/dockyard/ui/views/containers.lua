@@ -1,60 +1,37 @@
 local actions = require("dockyard.ui.actions.containers")
+local config = require("dockyard.config")
 local data_state = require("dockyard.state")
 local highlights = require("dockyard.ui.highlights")
 local icons = require("dockyard.ui.icons")
 local table_view = require("dockyard.ui.components.table")
-local ui_state = require("dockyard.ui.state")
 local view = require("dockyard.ui.views.view")
+
+local STATUS_HL = {
+	{ status = "running", hl = "DockyardFooterSuccess" },
+	{ status = "paused", hl = "DockyardFooterWarning" },
+	{ status = "restarting", hl = "DockyardFooterPending" },
+	{ status = "exited", hl = "DockyardFooterError" },
+}
 
 ---@return table[]
 local function status()
-	local items = data_state.containers.get_items()
-	local stats = {
-		running = 0,
-		paused = 0,
-		restarting = 0,
-		exited = 0,
-	}
-
-	for _, item in ipairs(items) do
-		local st = item and item.status
-		if st == "running" then
-			stats.running = stats.running + 1
-		elseif st == "paused" then
-			stats.paused = stats.paused + 1
-		elseif st == "restarting" or st == "starting" or st == "removing" then
-			stats.restarting = stats.restarting + 1
-		elseif st == "exited" then
-			stats.exited = stats.exited + 1
+	local counts = {}
+	for _, c in ipairs(data_state.containers.get_items()) do
+		local st = (c.status == "starting" or c.status == "removing") and "restarting" or c.status
+		if st then
+			counts[st] = (counts[st] or 0) + 1
 		end
 	end
 
 	local segments = {}
-	if stats.running > 0 then
-		table.insert(segments, {
-			text = string.format("%s %d", icons.container_icon("running"), stats.running),
-			hl_group = "DockyardFooterSuccess",
-		})
+	for _, s in ipairs(STATUS_HL) do
+		if counts[s.status] then
+			table.insert(segments, {
+				text = string.format("%s %d", icons.container_icon(s.status), counts[s.status]),
+				hl_group = s.hl,
+			})
+		end
 	end
-	if stats.paused > 0 then
-		table.insert(segments, {
-			text = string.format("%s %d", icons.container_icon("paused"), stats.paused),
-			hl_group = "DockyardFooterWarning",
-		})
-	end
-	if stats.restarting > 0 then
-		table.insert(segments, {
-			text = string.format("%s %d", icons.container_icon("restarting"), stats.restarting),
-			hl_group = "DockyardFooterPending",
-		})
-	end
-	if stats.exited > 0 then
-		table.insert(segments, {
-			text = string.format("%s %d", icons.container_icon("exited"), stats.exited),
-			hl_group = "DockyardFooterError",
-		})
-	end
-
 	return segments
 end
 
@@ -80,12 +57,12 @@ local function body(width, state)
 
 	return table_view.render({
 		columns = {
-			{ key = "icon", name = " ", width = 2, min_width = 2, max_width = 2, gap_after = 0 },
-			{ key = "name", name = "Name", min_width = 18, hl = "DockyardName" },
-			{ key = "image", name = "Image", min_width = 20, hl = "DockyardImage" },
-			{ key = "status", name = "Status", min_width = 14, hl = "DockyardMuted" },
-			{ key = "ports", name = "Ports", min_width = 12, hl = "DockyardPorts" },
-			{ key = "created", name = "Created", min_width = 10, hl = "DockyardMuted" },
+			{ key = "icon", name = " ", width = 2, gap_after = 0 },
+			{ key = "name", name = "Name", hl = "DockyardName" },
+			{ key = "image", name = "Image", hl = "DockyardImage" },
+			{ key = "status", name = "Status", hl = "DockyardMuted" },
+			{ key = "ports", name = "Ports", hl = "DockyardPorts" },
+			{ key = "created", name = "Created", hl = "DockyardMuted" },
 		},
 		rows = rows,
 		width = width,
@@ -94,7 +71,6 @@ local function body(width, state)
 			if col.key == "icon" then
 				return highlights.status_hl(row._item.item.status)
 			end
-			return nil
 		end,
 	})
 end
@@ -107,18 +83,10 @@ return view.new({
 	poll = true,
 	keys = {
 		{
-			id = "ui.toggle_node",
-			desc = "Expand / Collapse compose project",
-			run = function(node, ctx)
-				ctx.toggle(node)
-			end,
-			kind = "compose_project",
-		},
-		{
 			id = "containers.toggle_start_stop",
 			desc = "Toggle Start / Stop",
 			run = function(node, ctx)
-				actions.toggle_start_stop(node.item, ctx.reload, ctx.notify)
+				actions.toggle_start_stop(node.item, ctx)
 			end,
 			kind = "container",
 		},
@@ -126,7 +94,7 @@ return view.new({
 			id = "containers.stop",
 			desc = "Stop container",
 			run = function(node, ctx)
-				actions.stop(node.item, ctx.reload, ctx.notify)
+				actions.stop(node.item, ctx)
 			end,
 			kind = "container",
 		},
@@ -134,7 +102,7 @@ return view.new({
 			id = "containers.restart",
 			desc = "Restart container",
 			run = function(node, ctx)
-				actions.restart(node.item, ctx.reload, ctx.notify)
+				actions.restart(node.item, ctx)
 			end,
 			kind = "container",
 		},
@@ -142,7 +110,7 @@ return view.new({
 			id = "containers.remove",
 			desc = "Remove container",
 			run = function(node, ctx)
-				actions.remove(node.item, ctx.reload, ctx.notify)
+				actions.remove(node.item, ctx)
 			end,
 			kind = "container",
 		},
@@ -150,10 +118,7 @@ return view.new({
 			id = "containers.open_terminal",
 			desc = "Open terminal",
 			run = function(node)
-				require("dockyard.ui.views.terminal").open(node.item.id, "sh", {
-					mode = ui_state.mode,
-					win = ui_state.win_id,
-				})
+				config.options.terminal("docker exec -it " .. node.item.id .. " sh")
 			end,
 			kind = "container",
 		},

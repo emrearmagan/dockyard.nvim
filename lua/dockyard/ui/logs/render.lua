@@ -1,51 +1,23 @@
 local config = require("dockyard.config")
-local highlight = require("lens.core.logs.highlight")
-local highlights = require("lens.ui.highlights")
+local display = require("lens.ui.display")
+local languages = require("lens.core.languages")
 local record = require("lens.core.logs.record")
 local table_renderer = require("dockyard.ui.components.table")
 
 local M = {}
 
----@param value any
----@return string
-local function stringify(value)
-	if value == vim.NIL then
-		return "null"
-	end
-	return type(value) == "table" and vim.json.encode(value) or tostring(value)
-end
+local TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 ---@param ms integer
 ---@return string
 local function timestamp(ms)
-	return os.date("%Y-%m-%d %H:%M:%S", math.floor(ms / 1000)) --[[@as string]]
+	return os.date(TIME_FORMAT, math.floor(ms / 1000)) --[[@as string]]
 end
 
----One line of text for a column, and whether the log has no value for it.
----@param rec table
----@param column string
----@return string
----@return boolean missing
-local function cell(rec, column)
-	local value
-	if column == "time" then
-		value = rec.time and timestamp(rec.time)
-	elseif column == "document" then
-		value = rec.raw
-	else
-		value = record.value(rec, column)
-	end
-	if value == nil or value == vim.NIL then
-		return "-", true
-	end
-	return (stringify(value):gsub("%s*\n%s*", " ")), false
-end
-
----The logs as a table, with lens colors.
 ---@param records table[]|nil Newest first, nil while loading
 ---@param query string
 ---@param width integer
----@param opts? { source?: fun(rec: table): string } Adds a source column
+---@param opts? { columns?: string[], source?: fun(rec: table): string } Columns instead of time, level and message, source adds a column
 ---@return string[] lines
 ---@return table[] spans
 ---@return table<integer, table> rows logs by line
@@ -56,46 +28,45 @@ function M.lines(records, query, width, opts)
 		return { "", text }, { { line = 1, start_col = 0, end_col = #text, hl_group = "DockyardMuted" } }, {}
 	end
 
-	local names = record.columns(records)
+	local content = display.new(records, {
+		columns = opts.columns,
+		query = query,
+		language = languages.kql,
+		highlights = config.options.logs.highlights,
+		time_format = TIME_FORMAT,
+	})
 	local columns = {}
-	for i, name in ipairs(names) do
-		columns[i] = { key = name, name = name:gsub("^%l", string.upper) }
+	for i, name in ipairs(content.columns) do
+		columns[i] = { key = i, name = name:gsub("^%l", string.upper) }
 	end
 	if opts.source then
 		table.insert(columns, 1, { key = "_source", name = "Source" })
 	end
 	local rows = {}
 	for r, rec in ipairs(records) do
-		local row = { _item = rec, _missing = {}, _source = opts.source and opts.source(rec) }
-		for _, name in ipairs(names) do
-			row[name], row._missing[name] = cell(rec, name)
+		local row = { _item = rec, _source = opts.source and opts.source(rec) }
+		for i, text in ipairs(content.rows[r]) do
+			row[i] = text
 		end
 		rows[r] = row
 	end
 
-	local rules = {}
 	local lines, line_map, spans = table_renderer.render({
 		columns = columns,
 		rows = rows,
 		width = width,
 		margin = 1,
 		fill = false,
-		cell_spans = function(row, col, text)
-			if row._missing[col.key] or col.key == "time" then
-				return { { from = 0, to = #text, group = "DockyardMuted" } }
+		cell_spans = function(_, col, text)
+			if col.key == "_source" then
+				return {}
 			end
-			rules[col.key] = rules[col.key] or highlight.rules(query, "kql", col.key, config.options.logs.highlights)
-			local out = highlight.spans(text, rules[col.key])
-			for _, s in ipairs(out) do
-				s.group = s.group or highlights.color(s.color)
-			end
-			return out
+			return content.spans(col.key --[[@as integer]], text)
 		end,
 	})
 	return lines, spans, line_map
 end
 
----Every field of a log for the detail popup, values can span lines.
 ---@param rec table
 ---@return string[]
 function M.details(rec)
@@ -103,7 +74,7 @@ function M.details(rec)
 	local names = vim.tbl_keys(rec.fields)
 	table.sort(names)
 	for _, name in ipairs(names) do
-		fields[#fields + 1] = { label = name, text = stringify(rec.fields[name]) }
+		fields[#fields + 1] = { label = name, text = record.tostring(rec.fields[name]) }
 	end
 	local width = 0
 	for _, field in ipairs(fields) do

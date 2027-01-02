@@ -22,7 +22,6 @@ local groups = {
 	DockyardRunning = { fg = palette.green, bold = true },
 	DockyardStopped = { fg = palette.red, bold = true },
 	DockyardPaused = { fg = palette.yellow, bold = true },
-	DockyardRestarting = { fg = palette.blue, bold = true },
 	DockyardDead = { fg = palette.muted, bold = true },
 	DockyardPending = { fg = palette.orange, bold = true },
 
@@ -30,7 +29,6 @@ local groups = {
 	DockyardTitle = { fg = palette.blue, bold = true },
 	DockyardTabActive = { bg = palette.blue, fg = "#1e1e2e", bold = true },
 	DockyardTabInactive = { bg = palette.tab_inactive_bg, fg = palette.tab_inactive_fg },
-	DockyardAction = { fg = palette.fg },
 	DockyardActionRefresh = { fg = palette.blue, bold = true },
 	DockyardHelpKey = { fg = palette.orange, bold = true },
 	DockyardColumnHeader = { fg = palette.column_header, bold = true },
@@ -39,8 +37,6 @@ local groups = {
 	DockyardPorts = { fg = palette.orange },
 	DockyardMuted = { fg = palette.muted },
 
-	DockyardNavActive = { link = "DockyardTabActive" },
-	DockyardNavInactive = { link = "DockyardTabInactive" },
 	DockyardFooterBackground = { bg = palette.bg_soft, fg = palette.fg },
 	DockyardFooterText = { bg = palette.bg_soft, fg = palette.muted },
 	DockyardFooterInfo = { bg = palette.bg_soft, fg = palette.blue, bold = true },
@@ -49,9 +45,6 @@ local groups = {
 	DockyardFooterSuccess = { bg = palette.bg_soft, fg = palette.green, bold = true },
 	DockyardFooterPending = { bg = palette.bg_soft, fg = palette.orange, bold = true },
 	DockyardFooterAccent = { bg = palette.bg_soft, fg = palette.mauve, bold = true },
-	DockyardBorder = { link = "FloatBorder" },
-	DockyardDim = { fg = palette.muted },
-	DockyardNormal = { link = "Normal" },
 
 	DockyardChartCPU = { fg = palette.blue },
 	DockyardChartMemory = { fg = palette.green },
@@ -72,8 +65,6 @@ function M.status_hl(status)
 		return "DockyardRunning"
 	elseif status == "paused" then
 		return "DockyardPaused"
-	elseif status == "restarting" then
-		return "DockyardRestarting"
 	elseif status == "dead" then
 		return "DockyardDead"
 	end

@@ -1,33 +1,25 @@
-local M = {}
 local docker = require("dockyard.core.docker")
 
----@param item Volume|nil
----@param on_done fun(res: { ok: boolean, error: string? }|nil, ok: boolean)|nil
----@param notify fun(msg: string, level?: "success"|"warn"|"error"|"info"|"loading")
-function M.remove(item, on_done, notify)
-	if not item then
-		return
-	end
+local M = {}
 
-	vim.ui.input({ prompt = "Remove volume " .. tostring(item.name) .. "? (y/n)" }, function(input)
+---@param item Volume
+---@param ctx DockyardViewContext
+function M.remove(item, ctx)
+	local name = tostring(item.name)
+	vim.ui.input({ prompt = "Remove volume " .. name .. "? (y/n)" }, function(input)
 		if input ~= "y" and input ~= "Y" then
 			return
 		end
-		notify("Removing volume " .. tostring(item.name) .. "...", "info")
 
-		docker.volume_action(item.name, "rm", function(res)
+		ctx.notify("Removing volume " .. name .. "...", "info")
+		docker.volume_remove(item.name, function(res)
 			if not res.ok then
-				notify("Volume remove failed: " .. tostring(res.error), "error")
-				if on_done then
-					on_done(nil, false)
-				end
+				ctx.notify("Volume remove failed: " .. tostring(res.error), "error")
 				return
 			end
 
-			if on_done then
-				on_done(res, true)
-			end
-			notify("Volume removed", "success")
+			ctx.reload()
+			ctx.notify("Volume removed", "success")
 		end)
 	end)
 end

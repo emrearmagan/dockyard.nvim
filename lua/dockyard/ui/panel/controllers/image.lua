@@ -1,5 +1,14 @@
 local details = require("dockyard.ui.panel.details")
 
+---@param list any
+---@return string
+local function join_list(list)
+	if type(list) ~= "table" or #list == 0 then
+		return "-"
+	end
+	return table.concat(list, ", ")
+end
+
 ---@param data table
 ---@return string[] lines, table[] spans
 local function render_config(data)
@@ -7,53 +16,30 @@ local function render_config(data)
 	local spans = {}
 	local cfg = data.Config or {}
 
-	local cmd = type(cfg.Cmd) == "table" and table.concat(cfg.Cmd, " ") or tostring(cfg.Cmd or "-")
-	local entrypoint = type(cfg.Entrypoint) == "table" and table.concat(cfg.Entrypoint, " ")
-		or tostring(cfg.Entrypoint or "")
-	local created = type(data.Created) == "string" and data.Created:sub(1, 19):gsub("T", " ") or "-"
-
-	local function join_list(t)
-		if type(t) ~= "table" or #t == 0 then
-			return "-"
-		end
-		return table.concat(t, ", ")
-	end
-
 	details.section(lines, spans, "General", {
 		{ "Architecture", data.Architecture or "-" },
 		{ "OS", data.Os or "-" },
-		{ "Created", created },
-		{ "Author", (data.Author and data.Author ~= "") and data.Author or "-" },
+		{ "Created", details.time(data.Created) },
+		{ "Author", data.Author ~= "" and data.Author or "-" },
 		{ "Docker Version", data.DockerVersion or "-" },
 		{ "Repo Tags", join_list(data.RepoTags) },
 		{ "Repo Digests", join_list(data.RepoDigests) },
 	})
 
-	table.insert(lines, "")
-
 	details.section(lines, spans, "Config", {
-		{ "Cmd", cmd ~= "" and cmd or "-" },
-		{ "Entrypoint", entrypoint ~= "" and entrypoint or "-" },
-		{ "Working Dir", (cfg.WorkingDir and cfg.WorkingDir ~= "") and cfg.WorkingDir or "-" },
-		{ "User", (cfg.User and cfg.User ~= "") and cfg.User or "root" },
+		{ "Cmd", details.command(cfg.Cmd) },
+		{ "Entrypoint", details.command(cfg.Entrypoint) },
+		{ "Working Dir", cfg.WorkingDir ~= "" and cfg.WorkingDir or "-" },
+		{ "User", cfg.User ~= "" and cfg.User or "root" },
 	})
 
-	table.insert(lines, "")
-
-	local exposed = {}
-	for port, _ in pairs(cfg.ExposedPorts or {}) do
-		table.insert(exposed, port)
-	end
+	local exposed = vim.tbl_keys(cfg.ExposedPorts or {})
 	table.sort(exposed)
-
-	local layers = data.RootFS and data.RootFS.Layers and #data.RootFS.Layers or 0
-
 	details.section(lines, spans, "Details", {
-		{ "Exposed Ports", #exposed > 0 and table.concat(exposed, ", ") or "-" },
-		{ "Layers", tostring(layers) },
+		{ "Exposed Ports", join_list(exposed) },
+		{ "Layers", tostring(data.RootFS and data.RootFS.Layers and #data.RootFS.Layers or 0) },
 		{ "Env Vars", tostring(#(cfg.Env or {})) },
 	})
-
 	return lines, spans
 end
 

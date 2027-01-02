@@ -1,6 +1,6 @@
 local M = {}
 
----@return string[] base command parts
+---@return string[]
 local function compose_base()
 	if vim.fn.executable("docker") == 1 then
 		return { "docker", "compose" }
@@ -9,60 +9,22 @@ local function compose_base()
 end
 
 ---@param ctx DockyardContext
----@return string[]|nil args, string|nil error
+---@return string[]
 function M.build_cmd(ctx)
-	if not ctx or not ctx.file then
-		return nil, "No docker file found"
+	local tag = vim.fn.fnamemodify(ctx.dir, ":t"):lower():gsub("[^%w%-_]", "")
+	if tag == "" then
+		tag = "dockyard-build"
 	end
-
-	if ctx.type == "dockerfile" then
-		local dir = ctx.dir
-		local tag = vim.fn.fnamemodify(dir, ":t"):lower():gsub("[^%w%-_]", "")
-		if tag == "" then
-			tag = "dockyard-build"
-		end
-		local args = { "docker", "build", "-f", ctx.file, "-t", tag, dir }
-		return args, nil
-	end
-
-	return nil, "Cannot build command for context type: " .. tostring(ctx.type)
+	return { "docker", "build", "-f", ctx.file, "-t", tag, ctx.dir }
 end
 
 ---@param ctx DockyardContext
----@param services string|string[]|nil
----@return string[]|nil args, string|nil error
+---@param services? string[]
+---@return string[]
 function M.run_cmd(ctx, services)
-	if not ctx or not ctx.file then
-		return nil, "No compose file found"
-	end
-
-	if ctx.type ~= "compose" and ctx.type ~= "project" then
-		return nil, "Not a compose context"
-	end
-
-	local base = compose_base()
-	local args = vim.list_extend({}, base)
-	table.insert(args, "-f")
-	table.insert(args, ctx.file)
-	table.insert(args, "up")
-	table.insert(args, "-d")
-	table.insert(args, "--force-recreate")
-
-	if type(services) == "string" and services ~= "" then
-		table.insert(args, services)
-	elseif type(services) == "table" then
-		for _, s in ipairs(services) do
-			table.insert(args, s)
-		end
-	end
-
-	return args, nil
-end
-
----@param ctx DockyardContext
----@return string[]|nil args, string|nil error
-function M.run_all_cmd(ctx)
-	return M.run_cmd(ctx, nil)
+	local args = compose_base()
+	vim.list_extend(args, { "-f", ctx.file, "up", "-d", "--force-recreate" })
+	return vim.list_extend(args, services or {})
 end
 
 return M

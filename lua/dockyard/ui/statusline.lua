@@ -1,28 +1,32 @@
-local M = {}
-
 local icons = require("dockyard.ui.icons")
 local keymaps = require("dockyard.core.keymaps")
 local spinner = require("dockyard.ui.components.spinner")
+local ui_utils = require("dockyard.ui.utils")
+
+local M = {}
 
 local BACKGROUND_HL = "DockyardFooterBackground"
 local EXPRESSION = "%!v:lua.require'dockyard.ui.statusline'.current()"
+local NOTICE_HL = {
+	success = "DockyardFooterSuccess",
+	warn = "DockyardFooterWarning",
+	error = "DockyardFooterError",
+	info = "DockyardFooterInfo",
+	loading = "DockyardFooterInfo",
+}
 
 ---@class DockyardStatuslineSegment
 ---@field text string
 ---@field hl_group string|nil
 ---@field align "right"|nil
 
----@class DockyardStatuslineNotice
----@field text string
----@field hl_group string
-
----@class DockyardStatuslineNoticeState: DockyardStatuslineNotice
----@field token integer
-
 ---@type DockyardStatuslineSegment[]
 local items = {}
 
----@type DockyardStatuslineNoticeState
+---@class DockyardStatuslineNotice
+---@field text string
+---@field hl_group string
+---@field token integer
 local notice = {
 	text = "",
 	hl_group = "DockyardFooterText",
@@ -31,9 +35,6 @@ local notice = {
 
 ---@type SpinnerInstance|nil
 local loading_spinner
-
----@type string|nil
-local cached_version
 
 ---@type table<integer, true>
 local windows = {}
@@ -47,38 +48,6 @@ end
 ---@return string
 local function normalize(text)
 	return tostring(text or ""):gsub("[\r\n]+", " | "):match("^%s*(.-)%s*$") or ""
-end
-
----@param text string
----@param max_width integer
----@return string
-local function truncate(text, max_width)
-	if max_width < 1 then
-		return ""
-	end
-	if vim.api.nvim_strwidth(text) <= max_width then
-		return text
-	end
-
-	local marker = max_width < 3 and string.rep(".", max_width) or "..."
-	local available = max_width - vim.api.nvim_strwidth(marker)
-	for chars = vim.fn.strchars(text) - 1, 0, -1 do
-		local head = vim.fn.strcharpart(text, 0, chars)
-		if vim.api.nvim_strwidth(head) <= available then
-			return head .. marker
-		end
-	end
-	return marker
-end
-
----@param segment DockyardStatuslineSegment
----@return DockyardStatuslineSegment
-local function copy_segment(segment)
-	return {
-		text = normalize(segment.text),
-		hl_group = segment.hl_group,
-		align = segment.align,
-	}
 end
 
 ---@param segment DockyardStatuslineSegment
@@ -96,98 +65,15 @@ local function current_width()
 	return vim.api.nvim_win_get_width(win)
 end
 
----@param segment DockyardStatuslineSegment
----@return string
-local function render_segment(segment)
-	if segment.text == "" then
-		return ""
-	end
-
-	local text = segment.text:gsub("%%", "%%%%")
-	return string.format("%%#%s# %s%%#%s#", segment.hl_group or "DockyardFooterText", text, BACKGROUND_HL)
-end
-
 ---@param output string[]
 ---@param segment DockyardStatuslineSegment
 local function add(output, segment)
-	local rendered = render_segment(segment)
-	if rendered ~= "" then
-		output[#output + 1] = rendered
+	if segment.text == "" then
+		return
 	end
-end
-
----@return DockyardStatuslineSegment[]
-local function help_segments()
-	local keys = keymaps.resolve("ui.help")
-	if not keys then
-		return {}
-	end
-	return { { text = keys[1], hl_group = BACKGROUND_HL }, { text = "help" } }
-end
-
----@return string
-local function version()
-	if cached_version then
-		return cached_version
-	end
-
-	local source = debug.getinfo(1, "S").source
-	if type(source) ~= "string" or source:sub(1, 1) ~= "@" then
-		cached_version = "dev"
-		return cached_version
-	end
-
-	local directory = vim.fn.fnamemodify(source:sub(2), ":h")
-	local result = vim.fn.system({ "git", "-C", directory, "describe", "--tags", "--abbrev=0" })
-	if vim.v.shell_error == 0 and type(result) == "string" and vim.trim(result) ~= "" then
-		cached_version = vim.trim(result)
-	else
-		cached_version = "dev"
-	end
-	return cached_version
-end
-
----@return string
-local function format()
-	local left, right = {}, {}
-	local remaining = current_width()
-	for _, segment in ipairs(items) do
-		local normalized = copy_segment(segment)
-		add(normalized.align == "right" and right or left, normalized)
-		remaining = remaining - segment_width(normalized)
-	end
-	local notice_segment = {
-		text = normalize(notice.text),
-		hl_group = notice.hl_group,
-	}
-	add(right, notice_segment)
-	remaining = remaining - segment_width(notice_segment)
-	local version_segment = {
-		text = string.format("dockyard (%s)", version()),
-		hl_group = "DockyardFooterText",
-	}
-	local help = help_segments()
-
-	-- Hide the version first, then help, when space runs out.
-	local help_width = 0
-	for _, segment in ipairs(help) do
-		help_width = help_width + segment_width(segment)
-	end
-	if segment_width(version_segment) + help_width <= remaining then
-		add(right, version_segment)
-	end
-	if help_width <= remaining then
-		for _, segment in ipairs(help) do
-			add(right, segment)
-		end
-	end
-
-	return table.concat({
-		"%#" .. BACKGROUND_HL .. "#%<",
-		table.concat(left),
-		"%=",
-		table.concat(right),
-	})
+	local text = segment.text:gsub("%%", "%%%%")
+	output[#output + 1] =
+		string.format("%%#%s# %s%%#%s#", segment.hl_group or "DockyardFooterText", text, BACKGROUND_HL)
 end
 
 local function stop_loading()
@@ -199,9 +85,9 @@ end
 
 ---@param token integer
 ---@param message string
+---@return SpinnerInstance
 local function start_loading(token, message)
 	loading_spinner = spinner.create({
-		interval_ms = 120,
 		on_tick = function(frame)
 			if notice.token ~= token then
 				return
@@ -212,23 +98,7 @@ local function start_loading(token, message)
 		end,
 	})
 	loading_spinner:start()
-end
-
----@param level "success"|"warn"|"error"|"info"|"loading"
----@return string icon
----@return string hl_group
-local function notice_style(level)
-	if level == "loading" then
-		return "", "DockyardFooterInfo"
-	end
-
-	local highlights = {
-		success = "DockyardFooterSuccess",
-		warn = "DockyardFooterWarning",
-		error = "DockyardFooterError",
-		info = "DockyardFooterInfo",
-	}
-	return icons.icon(level), highlights[level] or "DockyardFooterText"
+	return loading_spinner
 end
 
 local function clear_notice()
@@ -269,7 +139,6 @@ local function sync_lualine()
 	end
 end
 
----Gives target_win the Dockyard statusline when source_win has it.
 ---@param target_win integer|nil
 ---@param source_win integer|nil
 function M.inherit(target_win, source_win)
@@ -295,35 +164,60 @@ end
 ---@param text string
 ---@param duration_ms number|nil
 function M.notify(level, text, duration_ms)
-	local message = truncate(normalize(text), 70)
+	local message = ui_utils.truncate(normalize(text), 70)
 	notice.token = notice.token + 1
 	local token = notice.token
 	stop_loading()
 
-	local icon, hl_group = notice_style(level)
-	notice.hl_group = hl_group
+	notice.hl_group = NOTICE_HL[level] or "DockyardFooterText"
 	if level == "loading" then
-		start_loading(token, message)
-		notice.text = loading_spinner:text(message)
+		notice.text = start_loading(token, message):text(message)
 		redraw()
 		return
 	end
 
-	notice.text = icon ~= "" and string.format("%s %s", icon, message) or message
+	notice.text = icons.icon(level) .. " " .. message
 	redraw()
 	vim.defer_fn(function()
-		if notice.token ~= token then
-			return
+		if notice.token == token then
+			clear_notice()
 		end
-		notice.text = ""
-		notice.hl_group = "DockyardFooterText"
-		redraw()
 	end, duration_ms or 2500)
 end
 
 ---@return string
 function M.current()
-	return format()
+	local left, right = {}, {}
+	local remaining = current_width()
+	for _, item in ipairs(items) do
+		local segment = { text = normalize(item.text), hl_group = item.hl_group }
+		add(item.align == "right" and right or left, segment)
+		remaining = remaining - segment_width(segment)
+	end
+
+	local notice_segment = { text = normalize(notice.text), hl_group = notice.hl_group }
+	add(right, notice_segment)
+	remaining = remaining - segment_width(notice_segment)
+
+	local version = { text = string.format("dockyard (%s)", require("dockyard.version")) }
+	local keys = keymaps.resolve("ui.help")
+	local help = keys and { { text = keys[1], hl_group = BACKGROUND_HL }, { text = "help" } } or {}
+	local help_width = 0
+	for _, segment in ipairs(help) do
+		help_width = help_width + segment_width(segment)
+	end
+
+	-- Hide the version first, then help, when space runs out.
+	if segment_width(version) + help_width <= remaining then
+		add(right, version)
+	end
+	if help_width <= remaining then
+		for _, segment in ipairs(help) do
+			add(right, segment)
+		end
+	end
+
+	return "%#" .. BACKGROUND_HL .. "#%<" .. table.concat(left) .. "%=" .. table.concat(right)
 end
 
 function M.reset()
