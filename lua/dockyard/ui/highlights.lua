@@ -1,57 +1,72 @@
 local M = {}
 
-local palette = {
-	bg_soft = "#363a4f",
-	fg = "#cad3f5",
-	muted = "#8087a2",
+---@param value integer|nil
+---@return string|nil
+local function color(value)
+	if value then
+		return string.format("#%06x", value)
+	end
+end
 
-	blue = "#8aadf4",
-	green = "#a6da95",
-	yellow = "#eed49f",
-	red = "#ed8796",
-	orange = "#f5a97f",
-	mauve = "#c6a0f6",
+---@param name string
+---@return string|nil
+local function fg(name)
+	return color(vim.api.nvim_get_hl(0, { name = name, link = false }).fg)
+end
 
-	tab_inactive_bg = "#494d64",
-	tab_inactive_fg = "#a5adcb",
-	column_header = "#939ab7",
-}
+---@param name string
+---@return string|nil
+local function bg(name)
+	return color(vim.api.nvim_get_hl(0, { name = name, link = false }).bg)
+end
 
----@type table<string, table>
-local groups = {
-	DockyardRunning = { fg = palette.green, bold = true },
-	DockyardStopped = { fg = palette.red, bold = true },
-	DockyardPaused = { fg = palette.yellow, bold = true },
-	DockyardDead = { fg = palette.muted, bold = true },
-	DockyardPending = { fg = palette.orange, bold = true },
+---@return table<string, table>
+local function groups()
+	local text = fg("Normal")
+	local muted = fg("Comment") or fg("NonText")
+	local accent = fg("Function") or fg("Identifier")
+	local info = fg("DiagnosticInfo") or accent
+	local warn = fg("DiagnosticWarn") or fg("WarningMsg")
+	local err = fg("DiagnosticError") or fg("ErrorMsg")
+	local ok = fg("DiagnosticOk") or fg("String")
+	local bar = bg("StatusLine") or bg("Pmenu")
 
-	DockyardHeader = { bg = palette.bg_soft, fg = palette.blue, bold = true },
-	DockyardTitle = { fg = palette.blue, bold = true },
-	DockyardTabActive = { bg = palette.blue, fg = "#1e1e2e", bold = true },
-	DockyardTabInactive = { bg = palette.tab_inactive_bg, fg = palette.tab_inactive_fg },
-	DockyardActionRefresh = { fg = palette.blue, bold = true },
-	DockyardHelpKey = { fg = palette.orange, bold = true },
-	DockyardColumnHeader = { fg = palette.column_header, bold = true },
-	DockyardName = { fg = palette.blue },
-	DockyardImage = { fg = palette.mauve },
-	DockyardPorts = { fg = palette.orange },
-	DockyardMuted = { fg = palette.muted },
+	return {
+		DockyardRunning = { fg = ok, bold = true },
+		DockyardStopped = { fg = err, bold = true },
+		DockyardPaused = { fg = warn, bold = true },
+		DockyardDead = { fg = muted, bold = true },
+		DockyardPending = { fg = info, bold = true },
 
-	DockyardFooterBackground = { bg = palette.bg_soft, fg = palette.fg },
-	DockyardFooterText = { bg = palette.bg_soft, fg = palette.muted },
-	DockyardFooterInfo = { bg = palette.bg_soft, fg = palette.blue, bold = true },
-	DockyardFooterWarning = { bg = palette.bg_soft, fg = palette.yellow, bold = true },
-	DockyardFooterError = { bg = palette.bg_soft, fg = palette.red, bold = true },
-	DockyardFooterSuccess = { bg = palette.bg_soft, fg = palette.green, bold = true },
-	DockyardFooterPending = { bg = palette.bg_soft, fg = palette.orange, bold = true },
-	DockyardFooterAccent = { bg = palette.bg_soft, fg = palette.mauve, bold = true },
+		DockyardHeader = { fg = accent, bg = bar, bold = true },
+		DockyardTitle = { fg = accent, bold = true },
+		DockyardTabActive = { link = "TabLineSel" },
+		DockyardTabInactive = { link = "TabLine" },
+		DockyardActionRefresh = { fg = accent, bold = true },
+		DockyardHelpKey = { fg = fg("Special") or accent, bold = true },
+		DockyardColumnHeader = { fg = muted, bold = true },
+		DockyardName = { fg = accent },
+		DockyardImage = { fg = fg("Keyword") or fg("Statement") },
+		DockyardPorts = { fg = fg("Number") },
+		DockyardMuted = { fg = muted },
 
-	DockyardChartCPU = { fg = palette.blue },
-	DockyardChartMemory = { fg = palette.green },
-}
+		DockyardFooterBackground = { fg = text, bg = bar },
+		DockyardFooterText = { fg = muted, bg = bar },
+		DockyardFooterInfo = { fg = info, bg = bar, bold = true },
+		DockyardFooterWarning = { fg = warn, bg = bar, bold = true },
+		DockyardFooterError = { fg = err, bg = bar, bold = true },
+		DockyardFooterSuccess = { fg = ok, bg = bar, bold = true },
+		DockyardFooterPending = { fg = info, bg = bar, bold = true },
+		DockyardFooterAccent = { fg = accent, bg = bar, bold = true },
+
+		DockyardChartCPU = { fg = accent },
+		DockyardChartMemory = { fg = ok },
+	}
+end
 
 function M.setup()
-	for name, opts in pairs(groups) do
+	for name, opts in pairs(groups()) do
+		opts.default = true
 		vim.api.nvim_set_hl(0, name, opts)
 	end
 end

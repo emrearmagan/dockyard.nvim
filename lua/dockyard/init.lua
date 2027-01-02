@@ -4,7 +4,6 @@ local M = {}
 function M.setup(opts)
 	require("dockyard.config").setup(opts)
 	require("dockyard.commands").setup()
-	require("dockyard.ui.highlights").setup()
 end
 
 function M.refresh()
