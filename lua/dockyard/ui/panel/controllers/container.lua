@@ -104,6 +104,7 @@ local function render_stats(item, width)
 			height = 6,
 			title = "Memory",
 			value = latest.mem_perc or "-",
+			max = 100,
 			hl_group = "DockyardChartMemory",
 			title_hl = "DockyardChartMemory",
 			value_hl = "DockyardChartMemory",
