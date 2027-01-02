@@ -1,70 +1,32 @@
-local M = {}
-
 local navigation = require("dockyard.ui.navigation")
 local help = require("dockyard.ui.popups.help")
 local resolver = require("dockyard.core.keymaps")
 
+local M = {}
+
 local GROUP = "General"
 local INDEX = 10
+
+local ACTIONS = {
+	{ id = "ui.close", desc = "Close Dockyard", handler = "close" },
+	{ id = "ui.refresh", desc = "Refresh current view", handler = "refresh" },
+	{ id = "ui.next_view", desc = "Next tab", handler = "next_view" },
+	{ id = "ui.prev_view", desc = "Previous tab", handler = "prev_view" },
+}
 
 ---@param buf number
 ---@param handlers { close: fun(), refresh: fun(), next_view: fun(), prev_view: fun() }
 function M.register_global(buf, handlers)
 	local items = {
-		{
-			key = "j",
-			desc = "Move down",
-			callback = navigation.down,
-			hidden = true,
-		},
-		{
-			key = "k",
-			desc = "Move up",
-			callback = navigation.up,
-			hidden = true,
-		},
+		{ key = "j", desc = "Move down", callback = navigation.down, hidden = true },
+		{ key = "k", desc = "Move up", callback = navigation.up, hidden = true },
 	}
-
-	resolver.push(
-		items,
-		resolver.item("ui.close", {
-			desc = "Close Dockyard",
-			callback = function()
-				handlers.close()
-			end,
-			index = 1,
-		})
-	)
-	resolver.push(
-		items,
-		resolver.item("ui.refresh", {
-			desc = "Refresh current view",
-			callback = function()
-				handlers.refresh()
-			end,
-			index = 2,
-		})
-	)
-	resolver.push(
-		items,
-		resolver.item("ui.next_view", {
-			desc = "Next tab",
-			callback = function()
-				handlers.next_view()
-			end,
-			index = 3,
-		})
-	)
-	resolver.push(
-		items,
-		resolver.item("ui.prev_view", {
-			desc = "Previous tab",
-			callback = function()
-				handlers.prev_view()
-			end,
-			index = 4,
-		})
-	)
+	for i, action in ipairs(ACTIONS) do
+		resolver.push(
+			items,
+			resolver.item(action.id, { desc = action.desc, callback = handlers[action.handler], index = i })
+		)
+	end
 	resolver.push(
 		items,
 		resolver.item("ui.help", {
@@ -79,15 +41,12 @@ function M.register_global(buf, handlers)
 	help.register(GROUP, items, { buffer = buf, index = INDEX })
 end
 
+---@param buf number
 function M.unregister_global(buf)
-	local items = {
-		{ key = "j" },
-		{ key = "k" },
-	}
-	resolver.push(items, resolver.removal("ui.close"))
-	resolver.push(items, resolver.removal("ui.refresh"))
-	resolver.push(items, resolver.removal("ui.next_view"))
-	resolver.push(items, resolver.removal("ui.prev_view"))
+	local items = { { key = "j" }, { key = "k" } }
+	for _, action in ipairs(ACTIONS) do
+		resolver.push(items, resolver.removal(action.id))
+	end
 	resolver.push(items, resolver.removal("ui.help"))
 	help.remove(GROUP, items, { buffer = buf })
 end

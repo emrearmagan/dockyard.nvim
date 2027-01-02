@@ -1,16 +1,10 @@
-local M = {}
-
 local ui_state = require("dockyard.ui.state")
+
+local M = {}
 
 ---@return integer[]
 local function sorted_row_lines()
-	---@type integer[]
-	local lines = {}
-	for lnum, _ in pairs(ui_state.line_map or {}) do
-		if type(lnum) == "number" then
-			table.insert(lines, lnum)
-		end
-	end
+	local lines = vim.tbl_keys(ui_state.line_map)
 	table.sort(lines)
 	return lines
 end
@@ -29,6 +23,13 @@ local function nearest_row_index(lines, current_line)
 	return best
 end
 
+---@param lnum integer|nil
+local function jump(lnum)
+	if lnum then
+		vim.api.nvim_win_set_cursor(ui_state.win_id, { lnum, 0 })
+	end
+end
+
 ---@param step integer
 local function move(step)
 	local lines = sorted_row_lines()
@@ -37,14 +38,8 @@ local function move(step)
 	end
 
 	local cursor = vim.api.nvim_win_get_cursor(ui_state.win_id)
-	local target_idx = nearest_row_index(lines, cursor[1]) + step
-	if target_idx < 1 then
-		target_idx = 1
-	elseif target_idx > #lines then
-		target_idx = #lines
-	end
-
-	vim.api.nvim_win_set_cursor(ui_state.win_id, { lines[target_idx], 0 })
+	local index = nearest_row_index(lines, cursor[1]) + step
+	jump(lines[math.max(1, math.min(index, #lines))])
 end
 
 function M.down()
@@ -57,18 +52,12 @@ end
 
 function M.first()
 	local lines = sorted_row_lines()
-	if #lines == 0 then
-		return
-	end
-	vim.api.nvim_win_set_cursor(ui_state.win_id, { lines[1], 0 })
+	jump(lines[1])
 end
 
 function M.last()
 	local lines = sorted_row_lines()
-	if #lines == 0 then
-		return
-	end
-	vim.api.nvim_win_set_cursor(ui_state.win_id, { lines[#lines], 0 })
+	jump(lines[#lines])
 end
 
 return M

@@ -41,24 +41,24 @@
 --     },
 --   })
 
---- @alias DockyardView "containers"|"compose"|"images"|"networks"|"volumes"
+---@alias DockyardView "containers"|"compose"|"images"|"networks"|"volumes"
 
---- @alias DockyardLayout "tab"|"left"|"right"
+---@alias DockyardLayout "tab"|"left"|"right"
 
---- @class DisplayConfig
---- @field views? DockyardView[] Ordered list of views shown in the navbar
---- @field layout? DockyardLayout "tab", "left" or "right"
---- @field width? number Sidebar width, in columns or as a share of the screen below 1
+---@class DisplayConfig
+---@field views? DockyardView[] Ordered list of views shown in the navbar
+---@field layout? DockyardLayout
+---@field width? number Sidebar width, in columns or as a share of the screen below 1
 
---- @class DockyardLogsConfig
---- @field containers? table<string, LensSource[]> Sources by container name, a tab for each. `container` defaults to the container, `columns` picks the columns
---- @field highlights? LensHighlightRule[] Colors on top of the built-in ones
+---@class DockyardLogsConfig
+---@field containers? table<string, LensSource[]> Sources by container name, a tab for each. `container` defaults to the container, `columns` picks the columns
+---@field highlights? LensHighlightRule[] Colors on top of the built-in ones
 
---- @class DockyardConfig
---- @field display? DisplayConfig Display settings
---- @field terminal? fun(cmd: string) Opens a container shell, cmd is "docker exec -it <id> sh"
---- @field logs? DockyardLogsConfig Container logs
---- @field keymaps? DockyardKeymapsConfig Keybindings (see core/keymaps.lua for type)
+---@class DockyardConfig
+---@field display? DisplayConfig
+---@field terminal? fun(cmd: string) Opens a container shell, cmd is "docker exec -it <id> sh"
+---@field logs? DockyardLogsConfig
+---@field keymaps? DockyardKeymapsConfig
 
 local M = {}
 

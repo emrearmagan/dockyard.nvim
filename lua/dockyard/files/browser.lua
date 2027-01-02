@@ -89,46 +89,43 @@ local function render()
 	if not state.buf or not vim.api.nvim_buf_is_valid(state.buf) then
 		return
 	end
+	local win = vim.fn.bufwinid(state.buf)
+	if win == -1 then
+		return
+	end
 
-	local width = vim.api.nvim_win_get_width(0)
-	local header_lines = { ("# %s : %s"):format(state.container, state.path), "" }
+	local lines = { ("# %s : %s"):format(state.container, state.path), "" }
+	local offset = #lines
 
-	local body_lines, line_map, body_spans = table_view.render({
-		width = width,
+	local body_lines, line_map, spans = table_view.render({
+		width = vim.api.nvim_win_get_width(win),
 		margin = 1,
 		columns = {
 			{ key = "icon", name = "", width = 2 },
-			{ key = "name", name = "Name", min_width = 30 },
+			{ key = "name", name = "Name" },
 			{ key = "size", name = "Size", width = 8 },
-			{ key = "mtime", name = "Modified", min_width = 16, grow_last = true },
+			{ key = "mtime", name = "Modified", grow_last = true },
 		},
 		rows = build_rows(),
 		cell_hl = row_hl,
 	})
 
-	for _, sp in ipairs(body_spans) do
-		sp.line = sp.line + #header_lines
+	for _, span in ipairs(spans) do
+		span.line = span.line + offset
 	end
-	table.insert(body_spans, 1, { line = 0, start_col = 0, end_col = #header_lines[1], hl_group = "DockyardMuted" })
-
-	local lines = {}
-	for _, l in ipairs(header_lines) do
-		table.insert(lines, l)
-	end
-	for _, l in ipairs(body_lines) do
-		table.insert(lines, l)
-	end
+	table.insert(spans, 1, { line = 0, start_col = 0, end_col = #lines[1], hl_group = "DockyardMuted" })
+	vim.list_extend(lines, body_lines)
 
 	vim.bo[state.buf].modifiable = true
 	vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
 	vim.bo[state.buf].modifiable = false
 	vim.bo[state.buf].modified = false
 
-	ui_utils.apply_spans(state.buf, body_spans)
+	ui_utils.apply_spans(state.buf, spans)
 
 	local shifted = {}
 	for lnum, row in pairs(line_map) do
-		shifted[lnum + #header_lines] = row
+		shifted[lnum + offset] = row
 	end
 	state.line_map = shifted
 end
@@ -141,10 +138,10 @@ local function current_entry()
 	return state.line_map[row]
 end
 
-function M.refresh()
+local function refresh()
 	core.list(state.container, state.path, function(res)
 		if not res.ok then
-			notify(res.error or "list failed", vim.log.levels.ERROR)
+			notify(res.error, vim.log.levels.ERROR)
 			state.entries = {}
 		else
 			state.entries = res.entries
@@ -155,7 +152,7 @@ end
 
 local function navigate(new_path)
 	state.path = core.normalize(new_path)
-	M.refresh()
+	refresh()
 end
 
 local function abs_path_of(name)
@@ -172,30 +169,10 @@ local function go_up()
 	navigate(core.dirname(state.path))
 end
 
-local function activate()
-	local entry = current_entry()
-	if not entry then
-		return
-	end
-	if entry._parent then
-		return go_up()
-	end
-	local target = abs_path_of(entry.name)
-	if entry.type == "directory" then
-		navigate(target)
-		return
-	end
-	if entry.kind ~= "f" and entry.kind ~= "l" then
-		notify("Not a regular file: " .. entry.name, vim.log.levels.WARN)
-		return
-	end
-	M.open_file(state.container, target)
-end
-
-function M.open_file(container, path)
+local function open_file(container, path)
 	core.read(container, path, function(res)
 		if not res.ok then
-			notify(res.error or "read failed", vim.log.levels.ERROR)
+			notify(res.error, vim.log.levels.ERROR)
 			return
 		end
 		local name = ("dockyard://%s%s"):format(container, path)
@@ -213,7 +190,7 @@ function M.open_file(container, path)
 					local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 					core.write(container, path, lines, function(w)
 						if not w.ok then
-							notify(w.error or "write failed", vim.log.levels.ERROR)
+							notify(w.error, vim.log.levels.ERROR)
 							return
 						end
 						vim.bo[buf].modified = false
@@ -233,6 +210,26 @@ function M.open_file(container, path)
 	end)
 end
 
+local function activate()
+	local entry = current_entry()
+	if not entry then
+		return
+	end
+	if entry._parent then
+		return go_up()
+	end
+	local target = abs_path_of(entry.name)
+	if entry.type == "directory" then
+		navigate(target)
+		return
+	end
+	if entry.kind ~= "f" and entry.kind ~= "l" then
+		notify("Not a regular file: " .. entry.name, vim.log.levels.WARN)
+		return
+	end
+	open_file(state.container, target)
+end
+
 local function toggle_hidden()
 	state.show_hidden = not state.show_hidden
 	render()
@@ -243,10 +240,10 @@ local function yank_path()
 	if not entry then
 		return
 	end
-	local p = entry._parent and core.dirname(state.path) or abs_path_of(entry.name)
-	vim.fn.setreg("+", p)
-	vim.fn.setreg('"', p)
-	notify("Yanked " .. p)
+	local path = entry._parent and core.dirname(state.path) or abs_path_of(entry.name)
+	vim.fn.setreg("+", path)
+	vim.fn.setreg('"', path)
+	notify("Yanked " .. path)
 end
 
 local function confirm(prompt, cb)
@@ -269,10 +266,10 @@ local function delete()
 		end
 		core.rm(state.container, target, function(res)
 			if not res.ok then
-				return notify(res.error or "rm failed", vim.log.levels.ERROR)
+				return notify(res.error, vim.log.levels.ERROR)
 			end
 			notify("Deleted " .. target)
-			M.refresh()
+			refresh()
 		end)
 	end)
 end
@@ -288,10 +285,10 @@ local function rename()
 		end
 		core.mv(state.container, abs_path_of(entry.name), abs_path_of(new_name), function(res)
 			if not res.ok then
-				return notify(res.error or "mv failed", vim.log.levels.ERROR)
+				return notify(res.error, vim.log.levels.ERROR)
 			end
 			notify(("Renamed %s -> %s"):format(entry.name, new_name))
-			M.refresh()
+			refresh()
 		end)
 	end)
 end
@@ -302,18 +299,19 @@ local function create()
 			return
 		end
 		local is_dir = name:sub(-1) == "/"
-		local clean = is_dir and name:sub(1, -2) or name
-		local target = abs_path_of(clean)
-		local fn = is_dir and core.mkdir or function(c, p, cb)
-			core.write(c, p, {}, cb)
-		end
-		fn(state.container, target, function(res)
+		local target = abs_path_of(is_dir and name:sub(1, -2) or name)
+		local function done(res)
 			if not res.ok then
-				return notify(res.error or "create failed", vim.log.levels.ERROR)
+				return notify(res.error, vim.log.levels.ERROR)
 			end
 			notify("Created " .. target)
-			M.refresh()
-		end)
+			refresh()
+		end
+		if is_dir then
+			core.mkdir(state.container, target, done)
+		else
+			core.write(state.container, target, {}, done)
+		end
 	end)
 end
 
@@ -324,12 +322,15 @@ local function search()
 		end
 		core.find(state.container, state.path, pattern, function(res)
 			if not res.ok then
-				notify(res.error or "find failed", vim.log.levels.ERROR)
+				notify(res.error, vim.log.levels.ERROR)
 				return
 			end
 			local qf = {}
-			for _, p in ipairs(res.paths or {}) do
-				table.insert(qf, { filename = ("dockyard://%s%s"):format(state.container, p), lnum = 1, text = p })
+			for _, path in ipairs(res.paths) do
+				table.insert(
+					qf,
+					{ filename = ("dockyard://%s%s"):format(state.container, path), lnum = 1, text = path }
+				)
 			end
 			vim.fn.setqflist({}, " ", { title = "dockyard find " .. pattern, items = qf })
 			vim.cmd("copen")
@@ -358,7 +359,7 @@ local function attach_keymaps(buf)
 	vim.keymap.set("n", "l", activate, opts)
 	vim.keymap.set("n", "-", go_up, opts)
 	vim.keymap.set("n", "h", go_up, opts)
-	vim.keymap.set("n", "R", M.refresh, opts)
+	vim.keymap.set("n", "R", refresh, opts)
 	vim.keymap.set("n", "gh", toggle_hidden, opts)
 	vim.keymap.set("n", "s", search, opts)
 	vim.keymap.set("n", "y", yank_path, opts)
@@ -371,11 +372,7 @@ end
 
 ---@param container string
 ---@param path string
----@param opts? { win?: integer }
-function M.open(container, path, opts)
-	opts = opts or {}
-	path = core.normalize(path)
-
+function M.open(container, path)
 	local name = ("dockyard://%s"):format(container)
 	local buf = vim.fn.bufnr(name)
 	if buf == -1 then
@@ -390,30 +387,27 @@ function M.open(container, path, opts)
 
 	state.buf = buf
 	state.container = container
-	state.path = path
+	state.path = core.normalize(path)
 
-	local target_win = opts.win or vim.api.nvim_get_current_win()
-	local cur_buf = vim.api.nvim_win_get_buf(target_win)
+	local win = vim.api.nvim_get_current_win()
+	local cur_buf = vim.api.nvim_win_get_buf(win)
 	if cur_buf ~= buf then
-		if vim.api.nvim_buf_is_valid(cur_buf) then
-			state.origin_buf = cur_buf
-		end
-		vim.api.nvim_win_set_buf(target_win, buf)
+		state.origin_buf = cur_buf
+		vim.api.nvim_win_set_buf(win, buf)
 	end
 
-	vim.api.nvim_set_option_value("number", false, { win = target_win })
-	vim.api.nvim_set_option_value("relativenumber", false, { win = target_win })
-	vim.api.nvim_set_option_value("signcolumn", "no", { win = target_win })
-	vim.api.nvim_set_option_value("statuscolumn", "", { win = target_win })
-	vim.api.nvim_set_option_value("foldcolumn", "0", { win = target_win })
-	vim.api.nvim_set_option_value("wrap", false, { win = target_win })
-	vim.api.nvim_set_option_value("cursorline", false, { win = target_win })
+	vim.api.nvim_set_option_value("number", false, { win = win })
+	vim.api.nvim_set_option_value("relativenumber", false, { win = win })
+	vim.api.nvim_set_option_value("signcolumn", "no", { win = win })
+	vim.api.nvim_set_option_value("statuscolumn", "", { win = win })
+	vim.api.nvim_set_option_value("foldcolumn", "0", { win = win })
+	vim.api.nvim_set_option_value("wrap", false, { win = win })
+	vim.api.nvim_set_option_value("cursorline", false, { win = win })
 	vim.b[buf].snacks_indent = false
 	vim.b[buf].snacks_scope = false
 	vim.b[buf].miniindentscope_disable = true
 
-	M.refresh()
-	return buf
+	refresh()
 end
 
 return M

@@ -45,7 +45,7 @@ Dockyard provides a single Docker workspace inside Neovim. You can inspect conta
 
 - Neovim `>= 0.10`
 - Docker CLI available in `$PATH`
-- [`emrearmagan/lens.nvim`](https://github.com/emrearmagan/lens.nvim) for container logs
+- [`emrearmagan/lens.nvim`](https://github.com/emrearmagan/lens.nvim) `>= 0.3.0` for container logs
 
 ## Installation
 

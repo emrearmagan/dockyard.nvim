@@ -1,7 +1,9 @@
 -- Container logs, read and colored with lens.nvim.
+
 local help = require("dockyard.ui.popups.help")
 local icons = require("dockyard.ui.icons")
 local languages = require("lens.core.languages")
+local popups = require("dockyard.ui.popups.popup")
 local prompt = require("dockyard.ui.components.prompt")
 local query = require("lens.completion.query")
 local record = require("lens.core.logs.record")
@@ -54,7 +56,6 @@ local function hl(group, text)
 	return "%#" .. group .. "#" .. text .. "%*"
 end
 
----A tab label with the number key that opens it.
 ---@param i integer 0 for all sources
 ---@param name string
 ---@return string
@@ -81,7 +82,6 @@ local function header()
 	return table.concat(left, "   ") .. "%=" .. table.concat(right, "   ") .. " "
 end
 
----The records of the tab, nil while loading, and the source of each when it shows all of them.
 ---@return table[]|nil
 ---@return table<table, integer>|nil
 local function shown()
@@ -205,10 +205,15 @@ local function cycle_source(step)
 	end
 end
 
+local function toggle_follow()
+	state.follow = not state.follow
+	draw()
+end
+
 ---@param rec table
 ---@param raw boolean Shows the original line instead of the fields
 local function show_details(rec, raw)
-	popup = popup or require("dockyard.ui.popups.popup").create({ view = "log" })
+	popup = popup or popups.create()
 	local win, buf = popup.open({
 		title = {
 			{ " " },
@@ -218,7 +223,6 @@ local function show_details(rec, raw)
 			{ " " },
 		},
 		footer = " <Tab> switch   q close ",
-		view = "log",
 	})
 	vim.wo[win].wrap = raw
 	popup.set_content(raw and vim.split(rec.raw or "", "\n", { plain = true }) or render.details(rec), {})
@@ -234,29 +238,11 @@ local function details()
 	end
 end
 
-local function open_window()
-	local source_win = vim.api.nvim_get_current_win()
-	state.from = source_win
-	state.buf = vim.api.nvim_create_buf(false, true)
-	vim.bo[state.buf].filetype = "dockyard-logs"
-	vim.bo[state.buf].modifiable = false
-	local height = math.max(8, math.floor(vim.api.nvim_win_get_height(source_win) * 0.4))
-	state.win = vim.api.nvim_open_win(state.buf, true, { split = "below", win = source_win, height = height })
-	vim.wo[state.win].winfixheight = true
-	utils.apply_win_config(state.win)
-	statusline.inherit(state.win, source_win)
-
+local function register_keys()
 	local items = {}
 	for i, item in ipairs({
 		{ "logs.close", "Close logs", M.close },
-		{
-			"logs.toggle_follow",
-			"Toggle follow mode",
-			function()
-				state.follow = not state.follow
-				draw()
-			end,
-		},
+		{ "logs.toggle_follow", "Toggle follow mode", toggle_follow },
 		{ "logs.filter", "Filter logs", filter },
 		{ "logs.clear_filter", "Clear filter", clear_filter },
 		{ "logs.open_detail", "Open log entry detail", details },
@@ -298,6 +284,20 @@ local function open_window()
 		}
 	end
 	help.register("Logs", items, { buffer = state.buf, index = 10 })
+end
+
+local function open_window()
+	local source_win = vim.api.nvim_get_current_win()
+	state.from = source_win
+	state.buf = vim.api.nvim_create_buf(false, true)
+	vim.bo[state.buf].filetype = "dockyard-logs"
+	vim.bo[state.buf].modifiable = false
+	local height = math.max(8, math.floor(vim.api.nvim_win_get_height(source_win) * 0.4))
+	state.win = vim.api.nvim_open_win(state.buf, true, { split = "below", win = source_win, height = height })
+	vim.wo[state.win].winfixheight = true
+	utils.apply_win_config(state.win)
+	statusline.inherit(state.win, source_win)
+	register_keys()
 
 	local group = vim.api.nvim_create_augroup("DockyardLogs", { clear = true })
 	vim.api.nvim_create_autocmd("CursorMoved", {
@@ -312,11 +312,7 @@ local function open_window()
 	})
 	vim.api.nvim_create_autocmd("VimResized", {
 		group = group,
-		callback = function()
-			if is_open() then
-				draw()
-			end
-		end,
+		callback = draw,
 	})
 	vim.api.nvim_create_autocmd("WinClosed", {
 		group = group,

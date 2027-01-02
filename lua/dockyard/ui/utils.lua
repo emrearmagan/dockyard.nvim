@@ -2,20 +2,7 @@ local M = {}
 local ns = vim.api.nvim_create_namespace("dockyard.ui")
 
 function M.append_block(lines, spans, block)
-	local base = #lines
-
-	for _, line in ipairs(block.lines or {}) do
-		table.insert(lines, line)
-	end
-
-	for _, span in ipairs(block.highlights or {}) do
-		table.insert(spans, {
-			line = base + span.line,
-			start_col = span.start_col,
-			end_col = span.end_col,
-			hl_group = span.hl_group,
-		})
-	end
+	M.append_body(lines, spans, block.lines, block.highlights)
 end
 
 function M.append_body(lines, spans, body_lines, body_spans)
@@ -49,12 +36,29 @@ function M.apply_spans(buf, spans)
 	end
 end
 
+---@param text string
+---@param width integer
+---@return string
+function M.truncate(text, width)
+	if width <= 1 then
+		return vim.fn.strcharpart(text, 0, width)
+	end
+	if vim.fn.strdisplaywidth(text) <= width then
+		return text
+	end
+
+	for chars = vim.fn.strchars(text) - 1, 0, -1 do
+		local head = vim.fn.strcharpart(text, 0, chars)
+		if vim.fn.strdisplaywidth(head) <= width - 2 then
+			return head .. ".."
+		end
+	end
+	return ".."
+end
+
 function M.create_buf()
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.api.nvim_buf_set_name(buf, "Dockyard")
-	vim.api.nvim_set_option_value("buftype", "nofile", { buf = buf })
-	vim.api.nvim_set_option_value("swapfile", false, { buf = buf })
-	vim.api.nvim_set_option_value("bufhidden", "hide", { buf = buf })
 	vim.api.nvim_set_option_value("filetype", "dockyard", { buf = buf })
 	vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 	return buf

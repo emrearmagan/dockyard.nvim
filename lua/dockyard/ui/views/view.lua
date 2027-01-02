@@ -25,7 +25,7 @@ local POLL_INTERVAL_MS = 100
 ---@class DockyardViewContext
 ---@field notify fun(msg: string, level?: "success"|"warn"|"error"|"info"|"loading")
 ---@field toggle fun(node: table)
----@field reload fun(res: table|nil, ok: boolean)
+---@field reload fun()
 
 ---@class DockyardViewKey
 ---@field id string Action id, like "images.remove"
@@ -43,32 +43,22 @@ local POLL_INTERVAL_MS = 100
 ---@field body fun(width: integer, state: DockyardViewState): string[], table, table
 ---@field status fun(): table[]
 
----@type DockyardViewKey
-M.details = {
-	id = "ui.open_details",
-	desc = "Open inspect popup",
-	run = function(node)
-		require("dockyard.ui.popups.hover").open(node)
-	end,
-	kind = "*",
-}
-
----@type DockyardViewKey
-M.panel = {
-	id = "ui.open_panel",
-	desc = "Open detail panel",
-	run = function(node)
-		require("dockyard.ui.panel").open(node)
-	end,
-	kind = "*",
-}
-
 ---@return integer
 local function current_width()
 	if ui_state.win_id ~= nil and vim.api.nvim_win_is_valid(ui_state.win_id) then
 		return vim.api.nvim_win_get_width(ui_state.win_id)
 	end
 	return vim.o.columns
+end
+
+---@param key DockyardViewKey
+---@param node table|nil
+---@return boolean
+local function key_fits(key, node)
+	if not key.kind then
+		return true
+	end
+	return node ~= nil and (key.kind == node.kind or (key.kind == "*" and node.item ~= nil))
 end
 
 ---@param def DockyardViewDef
@@ -119,6 +109,26 @@ local function draw(def, state)
 	statusline.set_items(def.status())
 end
 
+---@type DockyardViewKey
+M.details = {
+	id = "ui.open_details",
+	desc = "Open inspect popup",
+	run = function(node)
+		require("dockyard.ui.popups.hover").open(node)
+	end,
+	kind = "*",
+}
+
+---@type DockyardViewKey
+M.panel = {
+	id = "ui.open_panel",
+	desc = "Open detail panel",
+	run = function(node)
+		require("dockyard.ui.panel").open(node)
+	end,
+	kind = "*",
+}
+
 ---@param c Container
 ---@param state DockyardViewState
 ---@return string
@@ -129,7 +139,6 @@ function M.container_icon(c, state)
 	return icons.container_icon(c.status)
 end
 
----Colors row icons: containers by status, other kinds with the icon from icon_by_kind.
 ---@param lines string[]
 ---@param line_map table
 ---@param spans table[]
@@ -229,33 +238,22 @@ function M.new(def)
 		end
 	end
 
-	---@param on_done fun()|nil
 	---@param opts { force_update?: boolean }|nil
-	function view.update(on_done, opts)
-		local data = def.data
-		if not (opts and opts.force_update) and #data.get_items() > 0 then
+	function view.update(opts)
+		if not (opts and opts.force_update) and #def.data.get_items() > 0 then
 			render()
 			poll()
-			if on_done then
-				on_done()
-			end
 			return
 		end
 
-		data.refresh({
+		def.data.refresh({
 			silent = false,
 			on_success = function()
 				render(true)
 				poll()
-				if on_done then
-					on_done()
-				end
 			end,
 			on_error = function()
 				render(true)
-				if on_done then
-					on_done()
-				end
 			end,
 		})
 	end
@@ -271,10 +269,8 @@ function M.new(def)
 				state.expanded[node.key] = not expanded
 				view.update()
 			end,
-			reload = function(_, ok)
-				if ok then
-					view.update(nil, { force_update = true })
-				end
+			reload = function()
+				view.update({ force_update = true })
 			end,
 		}
 
@@ -287,10 +283,9 @@ function M.new(def)
 					index = i,
 					callback = function()
 						local node = ui_state.line_map[vim.api.nvim_win_get_cursor(0)[1]]
-						if key.kind and not (node and (key.kind == node.kind or (key.kind == "*" and node.item))) then
-							return
+						if key_fits(key, node) then
+							key.run(node, ctx)
 						end
-						key.run(node, ctx)
 					end,
 				})
 			)

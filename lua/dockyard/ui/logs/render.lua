@@ -14,7 +14,6 @@ local function timestamp(ms)
 	return os.date(TIME_FORMAT, math.floor(ms / 1000)) --[[@as string]]
 end
 
----The logs as a table, with lens colors.
 ---@param records table[]|nil Newest first, nil while loading
 ---@param query string
 ---@param width integer
@@ -62,13 +61,12 @@ function M.lines(records, query, width, opts)
 			if col.key == "_source" then
 				return {}
 			end
-			return content.spans(col.key, text)
+			return content.spans(col.key --[[@as integer]], text)
 		end,
 	})
 	return lines, spans, line_map
 end
 
----Every field of a log for the detail popup, values can span lines.
 ---@param rec table
 ---@return string[]
 function M.details(rec)

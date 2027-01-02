@@ -1,83 +1,64 @@
-local M = {}
 local icons = require("dockyard.ui.icons")
+local keymaps = require("dockyard.core.keymaps")
 
-local function text_width(text)
-	return vim.fn.strdisplaywidth(text)
-end
+local M = {}
 
-local function title_case(value)
-	if value == nil or value == "" then
-		return ""
+local MARGIN = 2
+
+---@param opts { current_view: string, views: string[] }
+---@param short boolean
+---@return string line
+---@return table[] highlights
+local function tabs(opts, short)
+	local line = string.rep(" ", MARGIN)
+	local highlights = {}
+
+	for _, view in ipairs(opts.views) do
+		local active = view == opts.current_view
+		local label = (" %s "):format(icons.view_icon(view))
+		if active or not short then
+			label = (" %s %s "):format(icons.view_icon(view), (view:gsub("^%l", string.upper)))
+		end
+
+		table.insert(highlights, {
+			line = 0,
+			start_col = #line,
+			end_col = #line + #label,
+			hl_group = active and "DockyardTabActive" or "DockyardTabInactive",
+		})
+		line = line .. label .. "  "
 	end
-	return value:sub(1, 1):upper() .. value:sub(2)
+
+	return line, highlights
 end
 
 ---@param opts { current_view: string, views: string[], width: number }
 ---@return { lines: string[], highlights: table[] }
 function M.render(opts)
-	local width = opts.width or vim.o.columns
-	local current_view = opts.current_view
-	local views = opts.views or { "containers", "images", "networks" }
+	local keys = keymaps.resolve("ui.refresh")
+	local refresh = keys and (" Refresh (%s) "):format(keys[1]) or ""
+	local room = opts.width - MARGIN
 
-	local actions = {
-		{ label = " Refresh (R) ", hl = "DockyardActionRefresh" },
-	}
+	local line, highlights = tabs(opts, false)
+	if vim.fn.strdisplaywidth(line .. refresh) > room then
+		refresh = ""
+	end
+	if vim.fn.strdisplaywidth(line) > room then
+		line, highlights = tabs(opts, true)
+	end
 
-	local margin = 2
-	local line = string.rep(" ", margin)
-	local highlights = {}
-	local current_byte_pos = margin
-	local current_display_pos = margin
-
-	for _, view in ipairs(views) do
-		local label = string.format(" %s %s ", icons.view_icon(view), title_case(view))
-		local is_active = view == current_view
-		local hl_group = is_active and "DockyardTabActive" or "DockyardTabInactive"
-
-		line = line .. label .. "  "
+	line = line .. string.rep(" ", room - vim.fn.strdisplaywidth(line .. refresh))
+	if refresh ~= "" then
 		table.insert(highlights, {
 			line = 0,
-			start_col = current_byte_pos,
-			end_col = current_byte_pos + #label,
-			hl_group = hl_group,
+			start_col = #line,
+			end_col = #line + #refresh,
+			hl_group = "DockyardActionRefresh",
 		})
-
-		current_byte_pos = current_byte_pos + #label + 2
-		current_display_pos = current_display_pos + text_width(label) + 2
-	end
-
-	local actions_total_w = 0
-	for i, action in ipairs(actions) do
-		actions_total_w = actions_total_w + text_width(action.label)
-		if i < #actions then
-			actions_total_w = actions_total_w + 2
-		end
-	end
-
-	local padding = width - current_display_pos - actions_total_w - margin
-	if padding > 0 then
-		line = line .. string.rep(" ", padding)
-		current_byte_pos = current_byte_pos + padding
-	end
-
-	for i, action in ipairs(actions) do
-		line = line .. action.label
-		table.insert(highlights, {
-			line = 0,
-			start_col = current_byte_pos,
-			end_col = current_byte_pos + #action.label,
-			hl_group = action.hl,
-		})
-
-		current_byte_pos = current_byte_pos + #action.label
-		if i < #actions then
-			line = line .. "  "
-			current_byte_pos = current_byte_pos + 2
-		end
 	end
 
 	return {
-		lines = { line },
+		lines = { line .. refresh },
 		highlights = highlights,
 	}
 end

@@ -1,5 +1,5 @@
 local config = require("dockyard.config")
-local providers = require("lens.providers")
+local docker = require("lens.providers.docker")
 
 local M = {}
 
@@ -14,9 +14,8 @@ end
 ---@return table[]
 function M.sources(name)
 	local out = {}
-	for i, s in ipairs(config.options.logs.containers[name] or { {} }) do
-		out[i] = vim.tbl_extend("keep", s, { container = name, name = name })
-		out[i].type = "docker"
+	for i, source in ipairs(config.options.logs.containers[name] or { {} }) do
+		out[i] = vim.tbl_extend("force", { container = name, name = name }, source)
 	end
 	return out
 end
@@ -28,7 +27,6 @@ end
 ---@param on_change fun(records: table[], err: string|nil) Gets all of them every time, newest first
 ---@return fun() stop
 function M.watch(source, query, size, on_change)
-	local provider = providers.get(source.type)
 	local req = {
 		query = query,
 		language = "kql",
@@ -40,7 +38,7 @@ function M.watch(source, query, size, on_change)
 	local stopped = false
 	local stop_follow
 
-	local cancel = provider.search(source, req, function(err, result)
+	local cancel = docker.search(source, req, function(err, result)
 		if stopped then
 			return
 		elseif not result then
@@ -50,23 +48,21 @@ function M.watch(source, query, size, on_change)
 		local records = result.records
 		on_change(records)
 
-		if provider.follow then
-			stop_follow = provider.follow(source, req, function(new)
-				if stopped or #new == 0 then
-					return
-				end
-				local newest = {}
-				for i = #new, 1, -1 do
-					newest[#newest + 1] = new[i]
-				end
-				records = vim.list_slice(vim.list_extend(newest, records), 1, size)
-				on_change(records)
-			end, function(_, follow_err)
-				if follow_err and not stopped then
-					on_change(records, follow_err)
-				end
-			end)
-		end
+		stop_follow = docker.follow(source, req, function(new)
+			if stopped or #new == 0 then
+				return
+			end
+			local newest = {}
+			for i = #new, 1, -1 do
+				newest[#newest + 1] = new[i]
+			end
+			records = vim.list_slice(vim.list_extend(newest, records), 1, size)
+			on_change(records)
+		end, function(_, follow_err)
+			if follow_err and not stopped then
+				on_change(records, follow_err)
+			end
+		end)
 	end)
 
 	return function()

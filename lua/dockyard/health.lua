@@ -1,7 +1,6 @@
 local M = {}
 
 function M.check()
-	--- Requirements
 	vim.health.start("Requirements")
 	if vim.fn.has("nvim-0.10") == 0 then
 		vim.health.error("Neovim >= 0.10 required")
@@ -15,7 +14,6 @@ function M.check()
 		vim.health.warn("lens.nvim not found; container logs need it")
 	end
 
-	--- Docker
 	vim.health.start("Docker")
 	if vim.fn.executable("docker") == 1 then
 		vim.health.ok("Docker CLI found")
@@ -35,29 +33,23 @@ function M.check()
 		vim.health.error("Docker CLI not found")
 	end
 
-	--- Keymaps
 	vim.health.start("Keymaps")
 	local by_context = require("dockyard.core.keymaps").validate()
 	local context_names = vim.tbl_keys(by_context)
 	table.sort(context_names)
 
-	local has_conflicts = false
 	for _, ctx in ipairs(context_names) do
-		local conflicts = by_context[ctx] or {}
+		local conflicts = by_context[ctx]
 		local keys = vim.tbl_keys(conflicts)
 		table.sort(keys)
 		if #keys == 0 then
 			vim.health.ok(string.format("%s: no conflicting mapped keys", ctx))
 		else
-			has_conflicts = true
 			vim.health.warn(string.format("%s: %d conflicting key(s)", ctx, #keys))
 			for _, key in ipairs(keys) do
 				vim.health.warn(string.format("  %s -> %s", key, table.concat(conflicts[key], ", ")))
 			end
 		end
-	end
-	if not has_conflicts and #context_names == 0 then
-		vim.health.ok("No conflicting mapped keys")
 	end
 end
 

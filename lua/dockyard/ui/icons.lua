@@ -2,7 +2,7 @@ local M = {}
 
 local DOCKER_ICON = "󰡨"
 
-local ICONS = {
+local KIND_ICONS = {
 	container = {
 		running = "●",
 		paused = "◐",
@@ -35,6 +35,9 @@ local ICONS = {
 		volumes = "󰋊",
 		fallback = "•",
 	},
+}
+
+local ICONS = {
 	docker = DOCKER_ICON,
 	file = "󰈙",
 	link = "",
@@ -52,46 +55,47 @@ local function normalize(name)
 	return (tostring(name or ""):lower():gsub("[-%s_]", ""))
 end
 
+---@param icons table<string, string>
+---@param name string|nil
+---@return string
+local function lookup(icons, name)
+	return icons[normalize(name)] or icons.fallback
+end
+
 ---@param name string|nil
 ---@return string
 function M.container_icon(name)
-	local key = normalize(name)
-	return ICONS.container[key] or ICONS.container.fallback
+	return lookup(KIND_ICONS.container, name)
 end
 
 ---@param name string|nil
 ---@return string
 function M.image_icon(name)
-	local key = normalize(name)
-	return ICONS.image[key] or ICONS.image.fallback
+	return lookup(KIND_ICONS.image, name)
 end
 
 ---@param name string|nil
 ---@return string
 function M.network_icon(name)
-	local key = normalize(name)
-	return ICONS.network[key] or ICONS.network.fallback
+	return lookup(KIND_ICONS.network, name)
 end
 
 ---@param name string|nil
 ---@return string
 function M.volume_icon(name)
-	local key = normalize(name)
-	return ICONS.volume[key] or ICONS.volume.fallback
+	return lookup(KIND_ICONS.volume, name)
 end
 
 ---@param name string|nil
 ---@return string
 function M.view_icon(name)
-	local key = normalize(name)
-	return ICONS.view[key] or ICONS.view.fallback
+	return lookup(KIND_ICONS.view, name)
 end
 
 ---@param name string|nil
 ---@return string
 function M.icon(name)
-	local key = normalize(name)
-	return ICONS[key] or ICONS.fallback
+	return lookup(ICONS, name)
 end
 
 return M

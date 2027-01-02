@@ -1,48 +1,43 @@
-local M = {}
-
 local statusline = require("dockyard.ui.statusline")
+
+local M = {}
 
 local WIN_WIDTH = 52
 local RIGHT_PADDING = 4
 local MAX_LINES = 5
+local RESULT_DELAY_MS = 3000
 local AUTO_CLOSE_MS = 3000
 
-local _current_win = nil
-local _current_spinner = nil
+local ns = vim.api.nvim_create_namespace("dockyard.executor")
+
+local current_win = nil
+local current_spinner = nil
 
 local function close_current()
-	if _current_spinner ~= nil then
-		_current_spinner:stop()
-		_current_spinner = nil
+	if current_spinner then
+		current_spinner:stop()
+		current_spinner = nil
 	end
-	if _current_win ~= nil and vim.api.nvim_win_is_valid(_current_win) then
-		pcall(vim.api.nvim_win_close, _current_win, true)
+	if current_win and vim.api.nvim_win_is_valid(current_win) then
+		pcall(vim.api.nvim_win_close, current_win, true)
 	end
-	_current_win = nil
+	current_win = nil
 end
 
-vim.api.nvim_create_autocmd("VimLeavePre", {
-	once = false,
-	callback = close_current,
-})
-
-local ns = vim.api.nvim_create_namespace("dockyard.executor")
+vim.api.nvim_create_autocmd("VimLeavePre", { callback = close_current })
 
 local function open_notice(title)
 	local source_win = vim.api.nvim_get_current_win()
 	local buf = vim.api.nvim_create_buf(false, true)
-	vim.api.nvim_set_option_value("buftype", "nofile", { buf = buf })
 	vim.api.nvim_set_option_value("bufhidden", "wipe", { buf = buf })
-	vim.api.nvim_set_option_value("swapfile", false, { buf = buf })
 	vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 
-	local col = vim.o.columns - WIN_WIDTH - RIGHT_PADDING
 	local win = vim.api.nvim_open_win(buf, false, {
 		relative = "editor",
 		width = WIN_WIDTH,
 		height = 1,
 		row = 1,
-		col = col,
+		col = vim.o.columns - WIN_WIDTH - RIGHT_PADDING,
 		style = "minimal",
 		border = "rounded",
 		title = title,
@@ -54,9 +49,7 @@ local function open_notice(title)
 	vim.api.nvim_set_option_value("cursorline", false, { win = win })
 	statusline.inherit(win, source_win)
 
-	vim.keymap.set("n", "q", function()
-		close_current()
-	end, { buffer = buf, silent = true, nowait = true })
+	vim.keymap.set("n", "q", close_current, { buffer = buf, silent = true, nowait = true })
 
 	return win, buf
 end
@@ -70,7 +63,7 @@ local function set_lines(buf, win, lines)
 	vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 	if vim.api.nvim_win_is_valid(win) then
 		local h = math.max(1, math.min(#lines, MAX_LINES))
-		pcall(vim.api.nvim_win_set_height, win, h)
+		pcall(vim.api.nvim_win_set_config, win, { height = h })
 		pcall(vim.api.nvim_win_set_cursor, win, { #lines, 0 })
 	end
 end
@@ -81,20 +74,8 @@ local function set_title(win, title)
 	end
 end
 
-local function trim(s)
-	return s:match("^%s*(.-)%s*$")
-end
-
-local function split_lines(chunk)
-	local lines = {}
-	for line in tostring(chunk or ""):gmatch("[^\r\n]+") do
-		table.insert(lines, line)
-	end
-	return lines
-end
-
----@param args string[] Command and arguments
----@param opts { cwd?: string, title?: string }|nil
+---@param args string[]
+---@param opts? { cwd?: string, title?: string }
 function M.run(args, opts)
 	opts = opts or {}
 	if not args or #args == 0 then
@@ -102,79 +83,66 @@ function M.run(args, opts)
 		return
 	end
 
-	local base_title = opts.title or table.concat(args, " ")
+	local title = opts.title or table.concat(args, " ")
 
 	close_current()
-	local win, buf = open_notice("  " .. base_title .. " ")
-	_current_win = win
-	local output_lines = {}
+	local win, buf = open_notice("  " .. title .. " ")
+	current_win = win
+	local output = {}
 
 	local spinner = require("dockyard.ui.components.spinner").create({
 		on_tick = function(frame)
-			set_title(win, " " .. frame .. " " .. base_title .. " ")
+			set_title(win, " " .. frame .. " " .. title .. " ")
 		end,
 	})
 	spinner:start()
-	_current_spinner = spinner
+	current_spinner = spinner
 
-	local function append(line)
-		line = trim(line)
-		if line == "" then
-			return
+	local function on_output(_, data)
+		for line in (data or ""):gmatch("[^\r\n]+") do
+			line = vim.trim(line)
+			if line ~= "" then
+				table.insert(output, " " .. line)
+				vim.schedule(function()
+					set_lines(buf, win, output)
+				end)
+			end
 		end
-		table.insert(output_lines, " " .. line)
-		vim.schedule(function()
-			set_lines(buf, win, output_lines)
-		end)
 	end
 
 	local function finish(ok, message)
 		vim.defer_fn(function()
 			spinner:stop()
-			_current_spinner = nil
+			current_spinner = nil
 			local icon = ok and "✔" or "✖"
-			local status = ok and "Done." or message
-			table.insert(output_lines, " " .. icon .. " " .. status)
-			set_lines(buf, win, output_lines)
-			set_title(win, " " .. icon .. " " .. base_title .. " ")
+			table.insert(output, " " .. icon .. " " .. (ok and "Done." or message))
+			set_lines(buf, win, output)
+			set_title(win, " " .. icon .. " " .. title .. " ")
 			if vim.api.nvim_buf_is_valid(buf) then
-				local hl = ok and "DiagnosticOk" or "DiagnosticError"
-				local last = #output_lines - 1
-				local line_len = #(vim.api.nvim_buf_get_lines(buf, last, last + 1, false)[1] or "")
-				vim.api.nvim_buf_set_extmark(
-					buf,
-					ns,
-					last,
-					0,
-					{ end_row = last, end_col = line_len, hl_group = hl, hl_eol = true }
-				)
+				local last = #output - 1
+				vim.api.nvim_buf_set_extmark(buf, ns, last, 0, {
+					end_row = last,
+					end_col = #output[#output],
+					hl_group = ok and "DiagnosticOk" or "DiagnosticError",
+					hl_eol = true,
+				})
 			end
 			vim.defer_fn(function()
-				if _current_win == win then
+				if current_win == win then
 					close_current()
 				end
 			end, AUTO_CLOSE_MS)
-		end, AUTO_CLOSE_MS)
+		end, RESULT_DELAY_MS)
 	end
 
 	local ok, err = pcall(vim.system, args, {
 		cwd = opts.cwd,
 		text = true,
-		stdout = function(_, data)
-			for _, line in ipairs(split_lines(data)) do
-				append(line)
-			end
-		end,
-		stderr = function(_, data)
-			for _, line in ipairs(split_lines(data)) do
-				append(line)
-			end
-		end,
+		stdout = on_output,
+		stderr = on_output,
 	}, function(result)
 		vim.schedule(function()
-			local success = result.code == 0
-			local message = "Failed (exit " .. tostring(result.code) .. ")."
-			finish(success, message)
+			finish(result.code == 0, "Failed (exit " .. result.code .. ").")
 		end)
 	end)
 

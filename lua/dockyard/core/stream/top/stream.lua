@@ -1,17 +1,9 @@
-local M = {}
-
 local docker = require("dockyard.core.docker")
 
----@class TopStreamInstance
----@field container_id string|nil
----@field columns table[]
----@field rows table[]
----@field _timer number|nil
----@field _polling boolean
----@field start fun(self: TopStreamInstance, container_id: string)
----@field stop fun(self: TopStreamInstance)
+local M = {}
 
----Parse raw `docker top` output into columns and rows.
+local INTERVAL_MS = 3000
+
 ---docker top output is fixed-width space-aligned:
 ---  UID                 PID                 PPID  ... CMD
 ---  1000                29404               29381 ... python ...
@@ -25,26 +17,18 @@ local function parse_top_output(raw)
 	for line in raw:gmatch("[^\r\n]+") do
 		table.insert(lines, line)
 	end
-
 	if #lines == 0 then
 		return {}, {}
 	end
 
-	local header_line = lines[1]
-	local col_starts = {}
-	local col_names = {}
-	for pos, name in header_line:gmatch("()(%S+)") do
-		table.insert(col_starts, pos)
-		table.insert(col_names, name)
-	end
-
-	if #col_names == 0 then
-		return {}, {}
-	end
-
+	local starts = {}
 	local columns = {}
-	for _, name in ipairs(col_names) do
+	for pos, name in lines[1]:gmatch("()(%S+)") do
+		table.insert(starts, pos)
 		table.insert(columns, { key = name:lower(), name = name })
+	end
+	if #columns == 0 then
+		return {}, {}
 	end
 
 	local rows = {}
@@ -52,30 +36,32 @@ local function parse_top_output(raw)
 		local line = lines[i]
 		if line:match("%S") then
 			local row = {}
-			for j, col_name in ipairs(col_names) do
-				local s = col_starts[j]
-				local e = j < #col_names and (col_starts[j + 1] - 1) or #line
-				local value = line:sub(s, e):match("^(.-)%s*$") or ""
-				row[col_name:lower()] = value
+			for j, column in ipairs(columns) do
+				local stop = j < #columns and starts[j + 1] - 1 or #line
+				row[column.key] = line:sub(starts[j], stop):match("^(.-)%s*$")
 			end
 			table.insert(rows, row)
 		end
 	end
 
 	table.sort(rows, function(a, b)
-		return (tonumber(a["c"]) or 0) > (tonumber(b["c"]) or 0)
+		return (tonumber(a.c) or 0) > (tonumber(b.c) or 0)
 	end)
 
 	return columns, rows
 end
 
----@param opts? { on_update?: fun(), interval?: number }
+---@param opts? { on_update?: fun() }
 ---@return TopStreamInstance
 function M.create(opts)
 	opts = opts or {}
-	local interval = opts.interval or 3000
 
 	---@class TopStreamInstance
+	---@field container_id string|nil
+	---@field columns table[]
+	---@field rows table[]
+	---@field _timer number|nil
+	---@field _polling boolean
 	local instance = {
 		container_id = nil,
 		columns = {},
@@ -92,15 +78,11 @@ function M.create(opts)
 		instance._polling = true
 		docker.container_top(instance.container_id, function(result)
 			instance._polling = false
-
 			if not result.ok or not result.data then
 				return
 			end
 
-			local columns, rows = parse_top_output(result.data)
-			instance.columns = columns
-			instance.rows = rows
-
+			instance.columns, instance.rows = parse_top_output(result.data)
 			if opts.on_update then
 				opts.on_update()
 			end
@@ -115,9 +97,7 @@ function M.create(opts)
 		self.rows = {}
 
 		poll()
-		self._timer = vim.fn.timer_start(interval, function()
-			poll()
-		end, { ["repeat"] = -1 })
+		self._timer = vim.fn.timer_start(INTERVAL_MS, poll, { ["repeat"] = -1 })
 	end
 
 	function instance:stop()

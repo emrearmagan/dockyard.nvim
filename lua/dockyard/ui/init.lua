@@ -121,7 +121,7 @@ function M.open(layout)
 		end,
 	})
 	current_view().setup(state.buf_id, notify)
-	current_view().update(nil, { force_update = true })
+	current_view().update({ force_update = true })
 end
 
 function M.close()
@@ -156,7 +156,7 @@ end
 
 function M.refresh()
 	if is_open() then
-		current_view().update(nil, { force_update = true })
+		current_view().update({ force_update = true })
 	end
 end
 

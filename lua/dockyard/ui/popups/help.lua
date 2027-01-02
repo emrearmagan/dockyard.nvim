@@ -43,7 +43,7 @@ end
 ---@return integer
 local function require_buffer(opts, source)
 	local bufnr = opts and opts.buffer
-	if not bufnr or type(bufnr) ~= "number" then
+	if type(bufnr) ~= "number" then
 		error(source .. ": opts.buffer is required")
 	end
 	return bufnr
@@ -58,7 +58,6 @@ local function normalize_keys(key)
 	return { key }
 end
 
----Returns the entry list of a group, creating it when needed.
 ---@param bstate table
 ---@param group string
 ---@param index number|nil
@@ -69,21 +68,19 @@ local function group_entries(bstate, group, index)
 	return bstate.keys[group]
 end
 
----Adds an entry, replacing one with the same left label.
 ---@param list table[]
----@param entry { left: string, desc: string, index: number }
-local function put_entry(list, entry)
+---@param left string
+local function remove_entry(list, left)
 	for i, existing in ipairs(list) do
-		if existing.left == entry.left then
+		if existing.left == left then
 			table.remove(list, i)
-			break
+			return
 		end
 	end
-	table.insert(list, entry)
 end
 
 ---@param bstate table
----@return table[] groups Non-empty groups and their items, both in display order
+---@return table[]
 local function sorted_groups(bstate)
 	local groups = {}
 	for name, items in pairs(bstate.keys) do
@@ -107,7 +104,6 @@ local function sorted_groups(bstate)
 	return groups
 end
 
----Packs the groups into a bottom strip with up to NUM_COLUMNS items per line.
 ---@param groups table[]
 ---@param max_width integer
 ---@return string[] lines, table[] spans
@@ -216,7 +212,6 @@ local function open(bufnr)
 	})
 	vim.api.nvim_set_option_value("winhighlight", "Normal:NormalFloat", { win = ui.win_id })
 
-	-- Any keypress in the parent window dismisses the help strip.
 	vim.on_key(function()
 		if ui.win_id then
 			vim.schedule(close)
@@ -247,11 +242,9 @@ function M.register(group, items, opts)
 		end
 
 		if not item.hidden then
-			put_entry(entries, {
-				left = table.concat(keys, KEY_SEPARATOR),
-				desc = item.desc,
-				index = item.index or DEFAULT_INDEX,
-			})
+			local left = table.concat(keys, KEY_SEPARATOR)
+			remove_entry(entries, left)
+			table.insert(entries, { left = left, desc = item.desc, index = item.index or DEFAULT_INDEX })
 		end
 	end
 end
@@ -273,13 +266,7 @@ function M.remove(group, items, opts)
 			pcall(vim.keymap.del, "n", key, { buffer = bufnr })
 		end
 
-		local left = table.concat(keys, KEY_SEPARATOR)
-		for i, existing in ipairs(entries) do
-			if existing.left == left then
-				table.remove(entries, i)
-				break
-			end
-		end
+		remove_entry(entries, table.concat(keys, KEY_SEPARATOR))
 	end
 
 	if #entries == 0 then

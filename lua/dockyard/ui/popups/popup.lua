@@ -1,6 +1,6 @@
-local M = {}
-
 local statusline = require("dockyard.ui.statusline")
+
+local M = {}
 
 local popup_seq = 0
 
@@ -21,18 +21,14 @@ function M.create(opts)
 	popup_seq = popup_seq + 1
 
 	local state = {
-		id = popup_seq,
 		title = opts.title or " Popup ",
 		footer = opts.footer,
-		view = opts.view or "default",
 		buf = nil,
 		win = nil,
-		ns = vim.api.nvim_create_namespace("dockyard.popup." .. tostring(popup_seq)),
+		ns = vim.api.nvim_create_namespace("dockyard.popup." .. popup_seq),
 		on_resize = opts.on_resize,
 		on_close = opts.on_close,
 	}
-
-	local resize_group = vim.api.nvim_create_augroup("DockyardPopupResize" .. tostring(state.id), { clear = true })
 
 	local function is_open()
 		return state.win ~= nil and vim.api.nvim_win_is_valid(state.win)
@@ -43,27 +39,25 @@ function M.create(opts)
 			return state.buf
 		end
 
-		state.buf = vim.api.nvim_create_buf(false, true)
-		vim.api.nvim_set_option_value("buftype", "nofile", { buf = state.buf })
-		vim.api.nvim_set_option_value("bufhidden", "wipe", { buf = state.buf })
-		vim.api.nvim_set_option_value("swapfile", false, { buf = state.buf })
-		vim.api.nvim_set_option_value("modifiable", false, { buf = state.buf })
-		vim.api.nvim_set_option_value("filetype", "dockyard_popup", { buf = state.buf })
-		vim.b[state.buf].dockyard_popup_view = state.view
+		local buf = vim.api.nvim_create_buf(false, true)
+		vim.api.nvim_set_option_value("bufhidden", "wipe", { buf = buf })
+		vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
+		vim.api.nvim_set_option_value("filetype", "dockyard_popup", { buf = buf })
 
 		vim.api.nvim_create_autocmd("BufWipeout", {
-			buffer = state.buf,
+			buffer = buf,
 			once = true,
 			callback = function()
 				state.buf = nil
 				state.win = nil
-				if type(state.on_close) == "function" then
+				if state.on_close then
 					state.on_close()
 				end
 			end,
 		})
 
-		return state.buf
+		state.buf = buf
+		return buf
 	end
 
 	local function win_config()
@@ -94,7 +88,7 @@ function M.create(opts)
 			return
 		end
 		vim.api.nvim_win_set_config(state.win, win_config())
-		if type(state.on_resize) == "function" then
+		if state.on_resize then
 			state.on_resize(state.win, state.buf)
 		end
 	end
@@ -116,12 +110,8 @@ function M.create(opts)
 		if open_opts.footer ~= nil then
 			state.footer = open_opts.footer
 		end
-		if open_opts.view ~= nil then
-			state.view = open_opts.view
-		end
 
 		local buf = ensure_buf()
-		vim.b[buf].dockyard_popup_view = state.view
 		if is_open() then
 			vim.api.nvim_win_set_config(state.win, win_config())
 			vim.api.nvim_set_current_win(state.win)
@@ -161,20 +151,15 @@ function M.create(opts)
 	end
 
 	vim.api.nvim_create_autocmd("VimResized", {
-		group = resize_group,
+		group = vim.api.nvim_create_augroup("DockyardPopupResize" .. popup_seq, { clear = true }),
 		callback = recenter,
 	})
 
 	return {
 		open = open,
-		close = close,
 		set_content = set_content,
-		is_open = is_open,
 		get_win = function()
 			return state.win
-		end,
-		get_buf = function()
-			return state.buf
 		end,
 	}
 end

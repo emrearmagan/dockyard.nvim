@@ -5,61 +5,39 @@ local details = require("dockyard.ui.panel.details")
 local function render_config(data)
 	local lines = {}
 	local spans = {}
-
-	local created = type(data.Created) == "string" and data.Created:sub(1, 19):gsub("T", " ") or "-"
 	local containers = type(data.Containers) == "table" and data.Containers or {}
-	local container_count = vim.tbl_count(containers)
 
 	details.section(lines, spans, "General", {
 		{ "Driver", data.Driver or "-" },
 		{ "Scope", data.Scope or "-" },
-		{ "Created", created },
+		{ "Created", details.time(data.Created) },
 		{ "Internal", tostring(data.Internal or false) },
 		{ "Attachable", tostring(data.Attachable or false) },
 		{ "Ingress", tostring(data.Ingress or false) },
 		{ "Enable IPv6", tostring(data.EnableIPv6 or false) },
-		{ "Containers", tostring(container_count) },
+		{ "Containers", tostring(vim.tbl_count(containers)) },
 	})
 
-	if container_count > 0 then
-		table.insert(lines, "")
-		local ctr_rows = {}
-		for _, c in pairs(containers) do
-			local name = type(c.Name) == "string" and c.Name or "-"
-			local ip = type(c.IPv4Address) == "string" and c.IPv4Address or "-"
-			table.insert(ctr_rows, { name, ip })
-		end
-		table.sort(ctr_rows, function(a, b)
-			return a[1] < b[1]
-		end)
-		details.section(lines, spans, "Attached Containers", ctr_rows)
+	local container_rows = {}
+	for _, c in pairs(containers) do
+		local name = type(c.Name) == "string" and c.Name or "-"
+		local ip = type(c.IPv4Address) == "string" and c.IPv4Address or "-"
+		table.insert(container_rows, { name, ip })
 	end
+	table.sort(container_rows, function(a, b)
+		return a[1] < b[1]
+	end)
+	details.section(lines, spans, "Attached Containers", container_rows)
 
 	local ipam = data.IPAM or {}
-	local ipam_configs = ipam.Config or {}
-	local ipam_config = ipam_configs[1] or {}
-
-	table.insert(lines, "")
-
+	local ipam_config = (ipam.Config or {})[1] or {}
 	details.section(lines, spans, "IPAM", {
 		{ "Driver", ipam.Driver or "-" },
 		{ "Subnet", ipam_config.Subnet or "-" },
 		{ "Gateway", ipam_config.Gateway or "-" },
 	})
 
-	local options = type(data.Options) == "table" and data.Options or {}
-	if next(options) then
-		table.insert(lines, "")
-		local opt_rows = {}
-		for k, v in pairs(options) do
-			table.insert(opt_rows, { k, v })
-		end
-		table.sort(opt_rows, function(a, b)
-			return a[1] < b[1]
-		end)
-		details.section(lines, spans, "Options", opt_rows)
-	end
-
+	details.section(lines, spans, "Options", details.sorted_rows(data.Options))
 	return lines, spans
 end
 

@@ -1,260 +1,184 @@
----FIX: Holy please cleanup this mess, but works for now :))
-local details = require("dockyard.ui.panel.details")
-local panel_state = require("dockyard.ui.panel.state")
-local icons = require("dockyard.ui.icons")
-local highlights = require("dockyard.ui.highlights")
-local table_renderer = require("dockyard.ui.components.table")
 local chart = require("dockyard.ui.components.chart")
+local details = require("dockyard.ui.panel.details")
+local highlights = require("dockyard.ui.highlights")
+local icons = require("dockyard.ui.icons")
+local log_render = require("dockyard.ui.logs.render")
+local log_stream = require("dockyard.core.stream.logs.stream")
 local stats_stream = require("dockyard.core.stream.stats.stream")
+local table_view = require("dockyard.ui.components.table")
 local top_stream = require("dockyard.core.stream.top.stream")
+local ui_utils = require("dockyard.ui.utils")
 
-local state = {
-	logs_name = nil,
-	logs_records = nil,
-	logs_err = nil,
-	logs_stop = nil,
-	stats_instance = nil,
-	stats_container_id = nil,
-	top_instance = nil,
-}
+---@type StatsStreamInstance|nil
+local stats = nil
+---@type TopStreamInstance|nil
+local top = nil
+---@type { name?: string, records?: table[], err?: string, stop?: fun() }
+local logs = {}
 
--- Log stream
+local function render_panel()
+	require("dockyard.ui.panel").render()
+end
+
+local function stop_stats()
+	if stats then
+		stats:stop()
+		stats = nil
+	end
+end
+
+---@param container_id string
+---@return StatsStreamInstance
+local function watch_stats(container_id)
+	if stats and stats.container_id == container_id then
+		return stats
+	end
+
+	stop_stats()
+	stats = stats_stream.create({ max_history = 300, on_update = render_panel })
+	stats:start(container_id)
+	return stats
+end
+
+local function stop_top()
+	if top then
+		top:stop()
+		top = nil
+	end
+end
+
+---@param container_id string
+---@return TopStreamInstance
+local function watch_top(container_id)
+	if top and top.container_id == container_id then
+		return top
+	end
+
+	stop_top()
+	top = top_stream.create({ on_update = render_panel })
+	top:start(container_id)
+	return top
+end
 
 local function stop_logs()
-	if state.logs_stop then
-		state.logs_stop()
+	if logs.stop then
+		logs.stop()
 	end
-	state.logs_name = nil
-	state.logs_records = nil
-	state.logs_err = nil
-	state.logs_stop = nil
+	logs = {}
 end
 
----@param width number
----@param height number|nil
+---@param item Container
+---@param width integer
 ---@return string[] lines, table[] spans
-local function render_logs(width, height)
-	local render = require("dockyard.ui.logs.render")
-	local stream = require("dockyard.core.stream.logs.stream")
-	local name = stream.name(panel_state.current_node.item)
-	if state.logs_name ~= name then
-		stop_logs()
-		state.logs_name = name
-		state.logs_stop = stream.watch(stream.sources(name)[1], "", 100, function(records, err)
-			state.logs_records = records
-			state.logs_err = err
-			require("dockyard.ui.panel").render()
-		end)
-	end
-
-	if state.logs_err then
-		return { "", "  " .. state.logs_err }, {}
-	end
-
-	-- chips(1) + blank(1) + tabs(2) + table header and spacer(2)
-	local records = state.logs_records
-	if records and height and height > 6 then
-		records = vim.list_slice(records, 1, height - 6)
-	end
-	local lines, spans = render.lines(records, "", width, { columns = stream.sources(name)[1].columns })
-	return lines, spans
-end
-
--- Top stream
-
-local function stop_top_stream()
-	if state.top_instance then
-		state.top_instance:stop()
-		state.top_instance = nil
-	end
-end
-
-local function ensure_top_stream(container_id)
-	if state.top_instance and state.top_instance.container_id == container_id then
-		return state.top_instance
-	end
-
-	stop_top_stream()
-
-	state.top_instance = top_stream.create({
-		on_update = function()
-			require("dockyard.ui.panel").render()
-		end,
-	})
-
-	state.top_instance:start(container_id)
-	return state.top_instance
-end
-
--- Stats stream
-
-local function stop_stats_stream()
-	if state.stats_instance then
-		state.stats_instance:stop()
-		state.stats_instance = nil
-	end
-end
-
-local function ensure_stats_stream(container_id)
-	if state.stats_instance and state.stats_container_id == container_id then
-		return state.stats_instance
-	end
-
-	stop_stats_stream()
-
-	state.stats_instance = stats_stream.create({
-		max_history = 300,
-		on_update = function()
-			require("dockyard.ui.panel").render()
-		end,
-	})
-
-	state.stats_container_id = container_id
-	state.stats_instance:start(container_id)
-	return state.stats_instance
-end
-
--- Stats tab rendering
-
----@param width number
----@return string[] lines, table[] spans
-local function render_stats(width)
-	local node = panel_state.current_node
-	if not node or not node.item then
-		return { "", "  No container selected" }, {}
-	end
-
-	local inst = ensure_stats_stream(node.item.id)
-	if not inst then
-		return { "", "  Failed to start stats stream" }, {}
-	end
-
-	if not inst.latest then
-		local lines = { "", "  Waiting for stats..." }
-		local spans = {
-			{ line = 1, start_col = 2, end_col = #lines[2], hl_group = "DockyardMuted" },
-		}
-		return lines, spans
+local function render_stats(item, width)
+	local inst = watch_stats(item.id)
+	local latest = inst.latest
+	if not latest then
+		return details.message("Waiting for stats...")
 	end
 
 	local lines = {}
 	local spans = {}
-	local latest = inst.latest
-
-	-- CPU chart
-	local cpu_lines, cpu_spans = chart.render({
-		data = inst:cpu_data(),
-		width = width,
-		height = 6,
-		title = "CPU",
-		value = latest.cpu_perc or "-",
-		hl_group = "DockyardChartCPU",
-		title_hl = "DockyardChartCPU",
-		value_hl = "DockyardChartCPU",
-		margin = 1,
-	})
-
-	local cpu_start = #lines
-	for _, l in ipairs(cpu_lines) do
-		table.insert(lines, l)
-	end
-	for _, s in ipairs(cpu_spans) do
-		s.line = s.line + cpu_start
-		table.insert(spans, s)
-	end
-
+	ui_utils.append_body(
+		lines,
+		spans,
+		chart.render({
+			data = inst:cpu_data(),
+			width = width,
+			height = 6,
+			title = "CPU",
+			value = latest.cpu_perc or "-",
+			hl_group = "DockyardChartCPU",
+			title_hl = "DockyardChartCPU",
+			value_hl = "DockyardChartCPU",
+			margin = 1,
+		})
+	)
 	table.insert(lines, "")
+	ui_utils.append_body(
+		lines,
+		spans,
+		chart.render({
+			data = inst:mem_data(),
+			width = width,
+			height = 6,
+			title = "Memory",
+			value = latest.mem_perc or "-",
+			hl_group = "DockyardChartMemory",
+			title_hl = "DockyardChartMemory",
+			value_hl = "DockyardChartMemory",
+			margin = 1,
+		})
+	)
 
-	-- Memory chart
-	local mem_lines, mem_spans = chart.render({
-		data = inst:mem_data(),
-		width = width,
-		height = 6,
-		title = "Memory",
-		value = latest.mem_perc or "-",
-		hl_group = "DockyardChartMemory",
-		title_hl = "DockyardChartMemory",
-		value_hl = "DockyardChartMemory",
-		margin = 1,
-	})
-
-	local mem_start = #lines
-	for _, l in ipairs(mem_lines) do
-		table.insert(lines, l)
-	end
-	for _, s in ipairs(mem_spans) do
-		s.line = s.line + mem_start
-		table.insert(spans, s)
-	end
-
-	table.insert(lines, "")
-
-	-- Detail sections
 	details.section(lines, spans, "CPU Stats", {
 		{ "Current", latest.cpu_perc or "-", "DockyardPorts" },
 		{ "Average", string.format("%.2f%%", inst:cpu_avg()), "DockyardPorts" },
 		{ "Peak", string.format("%.2f%%", inst:cpu_peak()), "DockyardPorts" },
 	})
-
-	table.insert(lines, "")
-
 	details.section(lines, spans, "Memory Stats", {
 		{ "Usage", latest.mem_usage or "-", "DockyardPorts" },
 		{ "Percentage", latest.mem_perc or "-", "DockyardPorts" },
 		{ "Peak", string.format("%.2f%%", inst:mem_peak()), "DockyardPorts" },
 	})
-
-	table.insert(lines, "")
-
 	details.section(lines, spans, "I/O Stats", {
 		{ "Network", latest.net_io or "-", "DockyardName" },
 		{ "Block", latest.block_io or "-", "DockyardName" },
 	})
-
-	table.insert(lines, "")
-
 	details.section(lines, spans, "Processes", {
 		{ "PIDs", latest.pids or "-", "DockyardImage" },
 	})
-
 	return lines, spans
 end
 
--- Top tab rendering
-
----@param width number
+---@param item Container
+---@param width integer
 ---@return string[] lines, table[] spans
-local function render_top(width)
-	local node = panel_state.current_node
-	if not node or not node.item then
-		return { "", "  No container selected" }, {}
-	end
-
-	local inst = ensure_top_stream(node.item.id)
-	if not inst then
-		return { "", "  Failed to start top stream" }, {}
-	end
-
+local function render_top(item, width)
+	local inst = watch_top(item.id)
 	if #inst.rows == 0 then
-		local lines = { "", "  Waiting for processes..." }
-		local spans = {
-			{ line = 1, start_col = 2, end_col = #lines[2], hl_group = "DockyardMuted" },
-		}
-		return lines, spans
+		return details.message("Waiting for processes...")
 	end
 
-	local tbl_lines, _, tbl_spans = table_renderer.render({
+	local lines, _, spans = table_view.render({
 		columns = inst.columns,
 		rows = inst.rows,
 		width = width,
 		margin = 1,
 		fill = false,
 	})
-
-	return tbl_lines, tbl_spans
+	return lines, spans
 end
 
--- Config tab rendering
+---@param item Container
+---@param width integer
+---@param height integer
+---@return string[] lines, table[] spans
+local function render_logs(item, width, height)
+	local name = log_stream.name(item)
+	local source = log_stream.sources(name)[1]
+	if logs.name ~= name then
+		stop_logs()
+		logs.name = name
+		logs.stop = log_stream.watch(source, "", 100, function(records, err)
+			logs.records = records
+			logs.err = err
+			render_panel()
+		end)
+	end
+
+	if logs.err then
+		return { "", "  " .. logs.err }, {}
+	end
+
+	-- chips(1) + blank(1) + tabs(2) + table header and spacer(2)
+	local records = logs.records
+	if records and height > 6 then
+		records = vim.list_slice(records, 1, height - 6)
+	end
+	local lines, spans = log_render.lines(records, "", width, { columns = source.columns })
+	return lines, spans
+end
 
 ---@param data table
 ---@return string[] lines, table[] spans
@@ -266,91 +190,55 @@ local function render_config(data)
 	local container_state = data.State or {}
 	local net_settings = data.NetworkSettings or {}
 
-	-- General
-	local cmd = type(cfg.Cmd) == "table" and table.concat(cfg.Cmd, " ") or tostring(cfg.Cmd or "-")
-	local entrypoint = type(cfg.Entrypoint) == "table" and table.concat(cfg.Entrypoint, " ")
-		or tostring(cfg.Entrypoint or "")
 	details.section(lines, spans, "General", {
 		{ "Image", cfg.Image or "-" },
-		{ "Cmd", cmd ~= "" and cmd or "-" },
-		{ "Entrypoint", entrypoint ~= "" and entrypoint or "-" },
-		{ "Working Dir", (cfg.WorkingDir ~= "") and cfg.WorkingDir or "-" },
-		{ "User", (cfg.User and cfg.User ~= "") and cfg.User or "root" },
+		{ "Cmd", details.command(cfg.Cmd) },
+		{ "Entrypoint", details.command(cfg.Entrypoint) },
+		{ "Working Dir", cfg.WorkingDir ~= "" and cfg.WorkingDir or "-" },
+		{ "User", cfg.User ~= "" and cfg.User or "root" },
 	})
 
-	-- State
-	table.insert(lines, "")
-	local started = type(container_state.StartedAt) == "string" and container_state.StartedAt:sub(1, 19):gsub("T", " ")
-		or "-"
-	local health = container_state.Health and container_state.Health.Status or "-"
 	local state_rows = {
-		{ "Started", started },
+		{ "Started", details.time(container_state.StartedAt) },
 		{ "Exit Code", tostring(container_state.ExitCode or 0) },
-		{ "Health", health },
+		{ "Health", container_state.Health and container_state.Health.Status or "-" },
 	}
 	if container_state.RestartCount and container_state.RestartCount > 0 then
 		table.insert(state_rows, { "Restarts", tostring(container_state.RestartCount) })
 	end
 	details.section(lines, spans, "State", state_rows)
 
-	-- Runtime
-	table.insert(lines, "")
 	local memory = (hc.Memory and hc.Memory > 0) and string.format("%.0f MB", hc.Memory / 1024 / 1024) or "unlimited"
-	local cpu = (hc.CpuShares and hc.CpuShares > 0) and tostring(hc.CpuShares) or "default"
-	local restart = (hc.RestartPolicy and hc.RestartPolicy.Name ~= "") and hc.RestartPolicy.Name or "no"
 	details.section(lines, spans, "Runtime", {
-		{ "Restart Policy", restart },
+		{ "Restart Policy", (hc.RestartPolicy and hc.RestartPolicy.Name ~= "") and hc.RestartPolicy.Name or "no" },
 		{ "Memory", memory },
-		{ "CPU Shares", cpu },
+		{ "CPU Shares", (hc.CpuShares and hc.CpuShares > 0) and tostring(hc.CpuShares) or "default" },
 	})
 
-	-- Network
-	table.insert(lines, "")
 	local net_rows = { { "Mode", hc.NetworkMode or "-" } }
 	local networks = type(net_settings.Networks) == "table" and net_settings.Networks or {}
 	for name, net in pairs(networks) do
-		local ip = (net.IPAddress and net.IPAddress ~= "") and net.IPAddress or "-"
-		table.insert(net_rows, { name, ip })
+		table.insert(net_rows, { name, (net.IPAddress and net.IPAddress ~= "") and net.IPAddress or "-" })
 	end
 	local ports = type(net_settings.Ports) == "table" and net_settings.Ports or {}
 	for port, mapping in pairs(ports) do
 		if type(mapping) == "table" and #mapping > 0 then
-			local parts = {}
+			local hosts = {}
 			for _, m in ipairs(mapping) do
-				table.insert(parts, (m.HostIp or "0.0.0.0") .. ":" .. (m.HostPort or ""))
+				table.insert(hosts, (m.HostIp or "0.0.0.0") .. ":" .. (m.HostPort or ""))
 			end
-			table.insert(net_rows, { port, table.concat(parts, ", ") })
+			table.insert(net_rows, { port, table.concat(hosts, ", ") })
 		end
 	end
 	details.section(lines, spans, "Network", net_rows)
 
-	-- Mounts
-	local mounts = data.Mounts or {}
-	if #mounts > 0 then
-		table.insert(lines, "")
-		local mount_rows = {}
-		for _, mount in ipairs(mounts) do
-			local src = mount.Source or ""
-			local dst = mount.Destination or ""
-			table.insert(mount_rows, { dst, src })
-		end
-		details.section(lines, spans, "Mounts", mount_rows)
+	local mount_rows = {}
+	for _, mount in ipairs(data.Mounts or {}) do
+		table.insert(mount_rows, { mount.Destination or "", mount.Source or "" })
 	end
+	details.section(lines, spans, "Mounts", mount_rows)
 
-	-- Labels
-	local labels = type(cfg.Labels) == "table" and cfg.Labels or {}
-	if next(labels) then
-		table.insert(lines, "")
-		local label_rows = {}
-		for k, v in pairs(labels) do
-			table.insert(label_rows, { k, v })
-		end
-		table.sort(label_rows, function(a, b)
-			return a[1] < b[1]
-		end)
-		details.section(lines, spans, "Labels", label_rows)
-	end
-
+	details.section(lines, spans, "Labels", details.sorted_rows(cfg.Labels))
 	return lines, spans
 end
 
@@ -376,10 +264,10 @@ return {
 		return items
 	end,
 	tabs = {
-		{ key = "stats", label = "Stats", render = render_stats, stop = stop_stats_stream },
+		{ key = "stats", label = "Stats", render = render_stats, stop = stop_stats },
 		{ key = "env", label = "Env", inspect = details.env },
 		{ key = "config", label = "Configuration", inspect = render_config },
-		{ key = "top", label = "Top", render = render_top, stop = stop_top_stream },
+		{ key = "top", label = "Top", render = render_top, stop = stop_top },
 		{ key = "logs", label = "Logs", render = render_logs, stop = stop_logs },
 	},
 }
